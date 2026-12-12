@@ -1,3 +1,22 @@
+[![Architecture diagram of arix08/arixdrop](https://gitdiagram.com/arix08/arixdrop/diagram.png)](https://gitdiagram.com/arix08/arixdrop?utm_source=readme&utm_medium=picture)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 # AriXDrop
 
 Fast peer-to-peer file transfer. No upload, no account, no permanent storage..

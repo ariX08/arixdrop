@@ -1,0 +1,174 @@
+.comet-dial {
+  --cd-accent: var(--accent);
+  --cd-ink: var(--ink);
+  --cd-size: 220px;
+  --cd-ring-circumference: 483.8;
+
+  position: relative;
+  width: var(--cd-size);
+  height: var(--cd-size);
+  color: var(--cd-ink);
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+}
+
+.comet-dial__svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.comet-dial__ticks {
+  fill: none;
+  stroke: var(--cd-ink);
+}
+
+.comet-dial__track,
+.comet-dial__progress,
+.comet-dial__tail,
+.comet-dial__complete-ring,
+.comet-dial__check {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.comet-dial__track {
+  stroke: var(--cd-ink);
+  stroke-width: 4.5;
+  opacity: 0.15;
+}
+
+.comet-dial__progress {
+  stroke: var(--cd-accent);
+  stroke-width: 4.5;
+  opacity: 0.82;
+  transition: d 160ms linear;
+}
+
+.comet-dial__tail {
+  stroke: var(--cd-accent);
+  stroke-width: 8;
+  opacity: 0.32;
+  filter: drop-shadow(0 0 5px var(--cd-accent));
+  transition: d 160ms linear;
+}
+
+.comet-dial__head-glow {
+  fill: var(--cd-accent);
+  opacity: 0.18;
+  filter: drop-shadow(0 0 7px var(--cd-accent));
+}
+
+.comet-dial__head-core {
+  fill: var(--cd-accent);
+  stroke: var(--cd-ink);
+  stroke-width: 0.7;
+}
+
+.comet-dial__readout {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  grid-auto-flow: column;
+  align-items: baseline;
+  gap: 3px;
+  pointer-events: none;
+  font-size: calc(var(--cd-size) * 0.16);
+  line-height: 1;
+  font-weight: 550;
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+  color: var(--cd-ink);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.comet-dial__readout small {
+  font-size: 0.4em;
+  letter-spacing: -0.02em;
+  opacity: 0.55;
+}
+
+.comet-dial__complete-spin {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+}
+
+.comet-dial__complete-ring {
+  stroke: var(--cd-accent);
+  stroke-width: 3.7;
+  stroke-dasharray: var(--cd-ring-circumference);
+  stroke-dashoffset: var(--cd-ring-circumference);
+  filter: drop-shadow(0 0 3px var(--cd-accent));
+}
+
+.comet-dial__check {
+  stroke: var(--cd-accent);
+  stroke-width: 5.5;
+  stroke-dasharray: 72;
+  stroke-dashoffset: 72;
+}
+
+.comet-dial.is-complete .comet-dial__progress,
+.comet-dial.is-complete .comet-dial__tail,
+.comet-dial.is-complete .comet-dial__head {
+  opacity: 0;
+}
+
+.comet-dial.is-complete .comet-dial__readout {
+  opacity: 0;
+  transform: scale(0.9);
+}
+
+.comet-dial.is-complete .comet-dial__complete-spin {
+  opacity: 1;
+  animation: comet-dial-spin 850ms cubic-bezier(0.2, 0.75, 0.25, 1) 650ms both;
+}
+
+.comet-dial.is-complete .comet-dial__complete-ring {
+  animation: comet-dial-draw 650ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.comet-dial.is-complete .comet-dial__check {
+  animation: comet-dial-check 430ms cubic-bezier(0.2, 0.75, 0.25, 1) 900ms both;
+}
+
+@keyframes comet-dial-draw {
+  from { stroke-dashoffset: var(--cd-ring-circumference); }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes comet-dial-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes comet-dial-check {
+  from { stroke-dashoffset: 72; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comet-dial__progress,
+  .comet-dial__tail,
+  .comet-dial__readout {
+    transition: none;
+  }
+
+  .comet-dial.is-complete .comet-dial__complete-spin {
+    animation-duration: 1ms;
+    animation-delay: 0ms;
+  }
+
+  .comet-dial.is-complete .comet-dial__complete-ring,
+  .comet-dial.is-complete .comet-dial__check {
+    animation-duration: 1ms;
+    animation-delay: 0ms;
+  }
+}

@@ -1,6 +1,7 @@
 .comet-dial {
   --cd-accent: var(--accent);
   --cd-ink: var(--ink);
+  --cd-success: #16a34a;
   --cd-size: 220px;
   --cd-ring-circumference: 483.8;
 
@@ -31,6 +32,7 @@
 .comet-dial__progress,
 .comet-dial__tail,
 .comet-dial__complete-ring,
+.comet-dial__complete-glint,
 .comet-dial__check {
   fill: none;
   stroke-linecap: round;
@@ -85,7 +87,7 @@
   letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums;
   color: var(--cd-ink);
-  transition: opacity 180ms ease, transform 180ms ease;
+  transition: opacity 260ms ease, transform 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .comet-dial__readout small {
@@ -94,64 +96,141 @@
   opacity: 0.55;
 }
 
-.comet-dial__complete-spin {
+.comet-dial__complete-spin,
+.comet-dial__complete-check {
   opacity: 0;
   transform-box: view-box;
   transform-origin: 100px 100px;
+  transform-style: preserve-3d;
 }
 
 .comet-dial__complete-ring {
-  stroke: var(--cd-accent);
-  stroke-width: 3.7;
+  stroke: var(--cd-success);
+  stroke-width: 5.5;
   stroke-dasharray: var(--cd-ring-circumference);
   stroke-dashoffset: var(--cd-ring-circumference);
-  filter: drop-shadow(0 0 3px var(--cd-accent));
+  filter: drop-shadow(0 0 5px rgb(22 163 74 / 32%));
+}
+
+.comet-dial__complete-glint {
+  stroke: #86efac;
+  stroke-width: 2.2;
+  stroke-dasharray: 82 402;
+  stroke-dashoffset: 82;
+  opacity: 0;
 }
 
 .comet-dial__check {
-  stroke: var(--cd-accent);
-  stroke-width: 5.5;
-  stroke-dasharray: 72;
-  stroke-dashoffset: 72;
+  stroke: var(--cd-success);
+  stroke-width: 7;
+  stroke-dasharray: 92;
+  stroke-dashoffset: 92;
+  filter: drop-shadow(0 2px 5px rgb(22 163 74 / 18%));
 }
 
+.comet-dial.is-complete .comet-dial__ticks,
+.comet-dial.is-complete .comet-dial__track,
 .comet-dial.is-complete .comet-dial__progress,
 .comet-dial.is-complete .comet-dial__tail,
 .comet-dial.is-complete .comet-dial__head {
   opacity: 0;
+  transition: opacity 240ms ease;
 }
 
 .comet-dial.is-complete .comet-dial__readout {
   opacity: 0;
-  transform: scale(0.9);
+  transform: scale(0.72);
+  transition-delay: 120ms;
 }
 
+/*
+ * Payment-success sequence:
+ * 1. A full green ring draws into view.
+ * 2. It performs a 3D coin-like horizontal-axis spin with a small Z rotation.
+ * 3. The ring settles, then the green check traces on with a soft spring.
+ */
 .comet-dial.is-complete .comet-dial__complete-spin {
   opacity: 1;
-  animation: comet-dial-spin 850ms cubic-bezier(0.2, 0.75, 0.25, 1) 650ms both;
+  animation: comet-dial-payment-spin 1850ms cubic-bezier(0.16, 0.84, 0.22, 1) 80ms both;
 }
 
 .comet-dial.is-complete .comet-dial__complete-ring {
-  animation: comet-dial-draw 650ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  animation: comet-dial-ring-draw 1050ms cubic-bezier(0.2, 0.78, 0.18, 1) 80ms both;
+}
+
+.comet-dial.is-complete .comet-dial__complete-glint {
+  animation: comet-dial-glint 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 420ms both;
+}
+
+.comet-dial.is-complete .comet-dial__complete-check {
+  opacity: 1;
+  animation: comet-dial-check-pop 520ms cubic-bezier(0.18, 0.9, 0.25, 1) 1680ms both;
 }
 
 .comet-dial.is-complete .comet-dial__check {
-  animation: comet-dial-check 430ms cubic-bezier(0.2, 0.75, 0.25, 1) 900ms both;
+  animation: comet-dial-check-draw 580ms cubic-bezier(0.25, 0.82, 0.25, 1) 1760ms both;
 }
 
-@keyframes comet-dial-draw {
-  from { stroke-dashoffset: var(--cd-ring-circumference); }
-  to { stroke-dashoffset: 0; }
+@keyframes comet-dial-ring-draw {
+  0% {
+    stroke-dashoffset: var(--cd-ring-circumference);
+    opacity: 0.2;
+  }
+  62% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
 }
 
-@keyframes comet-dial-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+@keyframes comet-dial-payment-spin {
+  0% {
+    transform: perspective(720px) rotateX(0deg) rotateY(-22deg) rotateZ(-18deg) scale(0.68);
+    filter: blur(3px);
+  }
+  14% {
+    transform: perspective(720px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+    filter: blur(0);
+  }
+  36% {
+    transform: perspective(720px) rotateX(82deg) rotateY(8deg) rotateZ(155deg) scale(1.04);
+  }
+  54% {
+    transform: perspective(720px) rotateX(188deg) rotateY(-4deg) rotateZ(340deg) scale(0.97);
+  }
+  76% {
+    transform: perspective(720px) rotateX(292deg) rotateY(2deg) rotateZ(555deg) scale(1.015);
+  }
+  91% {
+    transform: perspective(720px) rotateX(344deg) rotateY(0deg) rotateZ(690deg) scale(1);
+  }
+  100% {
+    transform: perspective(720px) rotateX(360deg) rotateY(0deg) rotateZ(720deg) scale(1);
+    filter: blur(0);
+  }
 }
 
-@keyframes comet-dial-check {
-  from { stroke-dashoffset: 72; }
-  to { stroke-dashoffset: 0; }
+@keyframes comet-dial-glint {
+  0% { opacity: 0; stroke-dashoffset: 82; }
+  25% { opacity: 0.9; }
+  100% { opacity: 0; stroke-dashoffset: -320; }
+}
+
+@keyframes comet-dial-check-pop {
+  0% { opacity: 0; transform: scale(0.7) translateY(7px); }
+  58% { opacity: 1; transform: scale(1.09) translateY(-1px); }
+  78% { opacity: 1; transform: scale(0.97) translateY(0); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes comet-dial-check-draw {
+  0% { stroke-dashoffset: 92; }
+  72% { stroke-dashoffset: 0; }
+  86% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -161,14 +240,17 @@
     transition: none;
   }
 
-  .comet-dial.is-complete .comet-dial__complete-spin {
+  .comet-dial.is-complete .comet-dial__complete-spin,
+  .comet-dial.is-complete .comet-dial__complete-ring,
+  .comet-dial.is-complete .comet-dial__complete-glint,
+  .comet-dial.is-complete .comet-dial__complete-check,
+  .comet-dial.is-complete .comet-dial__check {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
 
-  .comet-dial.is-complete .comet-dial__complete-ring,
-  .comet-dial.is-complete .comet-dial__check {
-    animation-duration: 1ms;
-    animation-delay: 0ms;
+  .comet-dial.is-complete .comet-dial__complete-spin,
+  .comet-dial.is-complete .comet-dial__complete-check {
+    opacity: 1;
   }
 }

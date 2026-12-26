@@ -3,7 +3,6 @@
   --cd-ink: var(--ink);
   --cd-success: #16a34a;
   --cd-size: 220px;
-  --cd-ring-circumference: 100;
 
   position: relative;
   width: var(--cd-size);
@@ -21,7 +20,6 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-  backface-visibility: hidden;
 }
 
 .comet-dial__ticks {
@@ -32,9 +30,9 @@
 .comet-dial__track,
 .comet-dial__progress,
 .comet-dial__tail,
-.comet-dial__complete-ring,
-.comet-dial__complete-glint,
-.comet-dial__check {
+.comet-dial__success-track,
+.comet-dial__success-ring,
+.comet-dial__success-tick {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -50,17 +48,16 @@
   stroke: var(--cd-accent);
   stroke-width: 4;
   opacity: 0.84;
-  transition: stroke-dasharray 180ms linear;
+  transition: stroke-dasharray 180ms linear, opacity 320ms ease;
 }
 
 .comet-dial__tail {
   stroke: var(--cd-accent);
   stroke-width: 6;
   opacity: 0.22;
-  transition: d 180ms linear, opacity 180ms ease;
+  transition: d 180ms linear, opacity 240ms ease;
 }
 
-/* A clean endpoint: progress is shown by the arc, never a pulsing orb. */
 .comet-dial__readout {
   position: absolute;
   inset: 0;
@@ -76,7 +73,7 @@
   letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums;
   color: var(--cd-ink);
-  transition: opacity 220ms ease, transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 260ms ease, transform 320ms ease;
 }
 
 .comet-dial__readout small {
@@ -86,83 +83,71 @@
   opacity: 0.52;
 }
 
-.comet-dial__complete-spin,
-.comet-dial__complete-check {
+.comet-dial__success {
   opacity: 0;
-  transform-box: view-box;
-  transform-origin: 100px 100px;
-  transform-style: preserve-3d;
+  pointer-events: none;
 }
 
-.comet-dial__complete-ring {
+.comet-dial__success-track {
+  stroke: var(--cd-ink);
+  stroke-width: 4;
+  opacity: 0.10;
+}
+
+.comet-dial__success-ring {
   stroke: var(--cd-success);
   stroke-width: 4.8;
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
-  filter: drop-shadow(0 1px 2px rgb(22 163 74 / 16%));
 }
 
-.comet-dial__complete-glint {
-  stroke: #86efac;
-  stroke-width: 2;
-  stroke-dasharray: 18 82;
-  stroke-dashoffset: 18;
-  opacity: 0;
-}
-
-.comet-dial__check {
+.comet-dial__success-tick {
   stroke: var(--cd-success);
-  stroke-width: 6.6;
+  stroke-width: 6.8;
   stroke-dasharray: 100;
   stroke-dashoffset: 100;
 }
 
 .comet-dial.is-complete .comet-dial__ticks,
 .comet-dial.is-complete .comet-dial__track,
-.comet-dial.is-complete .comet-dial__progress,
-.comet-dial.is-complete .comet-dial__tail {
+.comet-dial.is-complete .comet-dial__tail,
+.comet-dial.is-complete .comet-dial__readout {
   opacity: 0;
-  transition: opacity 220ms ease;
 }
 
 .comet-dial.is-complete .comet-dial__readout {
+  transform: scale(0.96);
+}
+
+.comet-dial.is-complete .comet-dial__progress {
   opacity: 0;
-  transform: scale(0.82);
 }
 
-/*
- * Premium success sequence:
- * 1. The green circumference draws into a complete ring.
- * 2. The ring flips around the vertical Y axis, going edge-on before returning face-forward.
- * 3. A subtle highlight travels around the ring.
- * 4. The green check draws only after the ring settles.
- */
-.comet-dial.is-complete .comet-dial__complete-spin {
+.comet-dial.is-complete .comet-dial__success {
   opacity: 1;
-  animation: comet-dial-vertical-flip 1180ms cubic-bezier(0.18, 0.78, 0.2, 1) 340ms both;
 }
 
-.comet-dial.is-complete .comet-dial__complete-ring {
-  animation: comet-dial-ring-draw 680ms cubic-bezier(0.2, 0.72, 0.2, 1) 80ms both;
+.comet-dial.is-complete .comet-dial__success-track {
+  animation: comet-dial-success-track-in 380ms ease-out both;
 }
 
-.comet-dial.is-complete .comet-dial__complete-glint {
-  animation: comet-dial-glint 720ms cubic-bezier(0.2, 0.7, 0.2, 1) 570ms both;
+.comet-dial.is-complete .comet-dial__success-ring {
+  animation: comet-dial-success-ring-draw 820ms cubic-bezier(0.22, 0.72, 0.22, 1) 80ms both;
 }
 
-.comet-dial.is-complete .comet-dial__complete-check {
-  opacity: 1;
-  animation: comet-dial-check-settle 360ms cubic-bezier(0.2, 0.85, 0.25, 1) 1310ms both;
+.comet-dial.is-complete .comet-dial__success-tick {
+  animation: comet-dial-success-tick-draw 620ms cubic-bezier(0.22, 0.72, 0.22, 1) 620ms both;
 }
 
-.comet-dial.is-complete .comet-dial__check {
-  animation: comet-dial-check-draw 540ms cubic-bezier(0.28, 0.75, 0.25, 1) 1360ms both;
+@keyframes comet-dial-success-track-in {
+  from { opacity: 0; }
+  to { opacity: 0.10; }
 }
 
-@keyframes comet-dial-ring-draw {
+@keyframes comet-dial-success-ring-draw {
   from {
     stroke-dashoffset: 100;
-    opacity: 0.25;
+    opacity: 0.35;
   }
   to {
     stroke-dashoffset: 0;
@@ -170,63 +155,9 @@
   }
 }
 
-@keyframes comet-dial-vertical-flip {
-  0% {
-    transform: perspective(900px) rotateY(0deg) rotateZ(0deg) scale(0.94);
-  }
-  18% {
-    transform: perspective(900px) rotateY(82deg) rotateZ(3deg) scale(0.98);
-  }
-  37% {
-    transform: perspective(900px) rotateY(180deg) rotateZ(0deg) scale(1.015);
-  }
-  56% {
-    transform: perspective(900px) rotateY(264deg) rotateZ(-2deg) scale(0.985);
-  }
-  76% {
-    transform: perspective(900px) rotateY(322deg) rotateZ(1deg) scale(1.01);
-  }
-  100% {
-    transform: perspective(900px) rotateY(360deg) rotateZ(0deg) scale(1);
-  }
-}
-
-@keyframes comet-dial-glint {
-  0% {
-    opacity: 0;
-    stroke-dashoffset: 18;
-  }
-  30% {
-    opacity: 0.7;
-  }
-  100% {
-    opacity: 0;
-    stroke-dashoffset: -82;
-  }
-}
-
-@keyframes comet-dial-check-settle {
-  0% {
-    opacity: 0;
-    transform: scale(0.88) translateY(3px);
-  }
-  72% {
-    opacity: 1;
-    transform: scale(1.035) translateY(-1px);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-@keyframes comet-dial-check-draw {
-  from {
-    stroke-dashoffset: 100;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
+@keyframes comet-dial-success-tick-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -236,17 +167,19 @@
     transition: none;
   }
 
-  .comet-dial.is-complete .comet-dial__complete-spin,
-  .comet-dial.is-complete .comet-dial__complete-ring,
-  .comet-dial.is-complete .comet-dial__complete-glint,
-  .comet-dial.is-complete .comet-dial__complete-check,
-  .comet-dial.is-complete .comet-dial__check {
+  .comet-dial.is-complete .comet-dial__success-track,
+  .comet-dial.is-complete .comet-dial__success-ring,
+  .comet-dial.is-complete .comet-dial__success-tick {
     animation-duration: 1ms;
     animation-delay: 0ms;
   }
 
-  .comet-dial.is-complete .comet-dial__complete-spin,
-  .comet-dial.is-complete .comet-dial__complete-check {
+  .comet-dial.is-complete .comet-dial__success {
     opacity: 1;
+  }
+
+  .comet-dial.is-complete .comet-dial__success-ring,
+  .comet-dial.is-complete .comet-dial__success-tick {
+    stroke-dashoffset: 0;
   }
 }

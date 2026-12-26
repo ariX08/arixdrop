@@ -92,7 +92,6 @@
   transform-box: view-box;
   transform-origin: 100px 100px;
   transform-style: preserve-3d;
-  backface-visibility: hidden;
 }
 
 .comet-dial__complete-ring {

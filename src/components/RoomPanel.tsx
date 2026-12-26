@@ -1,6 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { motion, AnimatePresence } from "motion/react";
+import CometDial from "@/components/CometDial";
 import SpecularButton from "@/components/SpecularButton";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { formatBytes } from "@/lib/webrtc";
@@ -23,6 +26,40 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
     onReset,
     siteKey: SITE_KEY,
   });
+
+  const [desktopDevice, setDesktopDevice] = useState(false);
+  const [mobileDevice, setMobileDevice] = useState(false);
+  const [showQr, setShowQr] = useState(true);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 768px) and (pointer: fine)");
+    const update = () => {
+      const desktop = media.matches && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      setDesktopDevice(desktop);
+      setShowQr(desktop);
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const userAgentMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const touchTablet = navigator.maxTouchPoints > 1 &&
+      window.matchMedia("(pointer: coarse)").matches &&
+      window.innerWidth < 1100;
+    setMobileDevice(userAgentMobile || touchTablet);
+  }, []);
+
+  useEffect(() => {
+    if (s.state !== "transfer" || !mobileDevice) return;
+    const warnBeforeClose = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeClose);
+    return () => window.removeEventListener("beforeunload", warnBeforeClose);
+  }, [s.state, mobileDevice]);
 
   const activeFile = s.files.find((f) => f.status === "transferring") || s.files[s.files.length - 1];
   const totalBytes = s.files.reduce((a, f) => a + f.size, 0);
@@ -91,11 +128,31 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
                 )}
               </div>
               {s.role === "sender" && s.roomLink && (
-                <div className="mt-3 flex gap-2">
-                  <input type="text" readOnly value={s.roomLink} className="flex-1 h-10 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg-soft)] text-sm text-[var(--ink)]" />
-                  <button type="button" onClick={() => s.copy(s.roomLink, "link")} className="h-10 px-3 rounded-lg border border-[var(--border-strong)] text-sm text-[var(--ink)] shrink-0">
-                    {s.copyFeedback === "link" ? "Copied" : "Copy link"}
-                  </button>
+                <div className="mt-3 space-y-3">
+                  <div className="flex gap-2">
+                    <input type="text" readOnly value={s.roomLink} className="min-w-0 flex-1 h-10 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg-soft)] text-sm text-[var(--ink)]" />
+                    <button type="button" onClick={() => s.copy(s.roomLink, "link")} className="h-10 px-3 rounded-lg border border-[var(--border-strong)] text-sm text-[var(--ink)] shrink-0">
+                      {s.copyFeedback === "link" ? "Copied" : "Copy link"}
+                    </button>
+                  </div>
+                  {desktopDevice && (
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-soft)] p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs font-medium text-[var(--ink)]">Scan to join this room</p>
+                        <button type="button" onClick={() => setShowQr((visible) => !visible)} className="text-xs font-medium text-[var(--accent)] hover:opacity-80">
+                          {showQr ? "Hide QR" : "Show QR"}
+                        </button>
+                      </div>
+                      {showQr && (
+                        <div className="mt-3 flex justify-center">
+                          <div className="rounded-xl bg-white p-3">
+                            <QRCodeSVG value={s.roomLink} size={164} level="M" includeMargin={true} bgColor="#ffffff" fgColor="#151515" aria-label="QR code to join this room" />
+                          </div>
+                        </div>
+                      )}
+                      <p className="mt-2 text-center text-[11px] text-[var(--muted)]">Open your phone camera and scan the code.</p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -122,39 +179,51 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
             </div>
 
             {activeFile && (
-              <p className="text-sm text-[var(--ink)] truncate mb-2" title={activeFile.name}>
+              <p className="text-sm text-[var(--ink)] truncate mb-1 text-center" title={activeFile.name}>
                 {activeFile.name}
               </p>
             )}
 
-            <div className="h-2.5 rounded-full bg-[var(--border)] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[var(--accent)] to-[#8b85ff] progress-fill"
-                style={{ width: `${Math.min(100, Math.round(s.overall * 100))}%` }}
+            <div className="flex justify-center py-3">
+              <CometDial
+                value={Math.min(100, Math.max(0, Math.round(s.overall * 100)))}
+                size={216}
+                label={s.role === "receiver" ? "Receiving progress" : "Sending progress"}
               />
             </div>
 
-            <div className="mt-2 flex items-center justify-between gap-2 text-xs text-[var(--muted)] tabular-nums">
-              <span>{Math.min(100, Math.round(s.overall * 100))}%</span>
-              <span>
-                {formatBytes(transferred)} / {formatBytes(totalBytes || 0)}
-              </span>
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-[var(--muted)] tabular-nums">
+              <span>{formatBytes(transferred)} transferred</span>
+              <span>{formatBytes(totalBytes || 0)} total</span>
             </div>
 
             {s.files.length > 1 && (
-              <p className="mt-3 text-xs text-[var(--muted)]">
-                {s.files.filter((f) => f.status === "done").length} of {s.files.length} files done
+              <p className="mt-3 text-center text-xs text-[var(--muted)]">
+                {s.files.filter((f) => f.status === "done").length} of {s.files.length} files confirmed
               </p>
             )}
+
+            {mobileDevice && (
+              <div role="status" className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-sm text-[var(--ink)]">
+                <div className="flex items-start gap-2">
+                  <svg className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-300" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 8v5m0 3h.01M10.3 3.9 2.7 17.1A1.9 1.9 0 0 0 4.3 20h15.4a1.9 1.9 0 0 0 1.6-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <p><strong>Keep this page open.</strong> Do not close this tab or your browser until the transfer finishes.</p>
+                </div>
+              </div>
+            )}
+
+            <button type="button" onClick={s.cancelTransfer} className="mt-5 w-full h-10 rounded-xl border border-[var(--border-strong)] text-sm font-medium text-[var(--ink)] hover:bg-[var(--bg-soft)] transition">
+              Cancel transfer
+            </button>
           </motion.div>
         )}
 
         {!s.awaitingVerify && s.state === "complete" && (
           <motion.div key="complete" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8 text-center">
-            <div className="w-14 h-14 rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/30 flex items-center justify-center mx-auto mb-4">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" className="text-[var(--accent)]">
-                <path d="M5 13l4 4L19 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+            <div className="flex justify-center mb-3">
+              <CometDial value={100} completed size={184} label="Transfer complete" />
             </div>
             <h3 className="font-[family-name:var(--font-instrument)] font-semibold text-xl text-[var(--ink)] mb-1">
               {s.role === "receiver" ? "Files received" : "Transfer complete"}

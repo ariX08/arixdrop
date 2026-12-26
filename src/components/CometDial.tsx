@@ -110,7 +110,13 @@ export default function CometDial({
 
         <g className="comet-dial__complete-spin">
           <circle className="comet-dial__complete-ring" cx="100" cy="100" r="77" />
-          <path className="comet-dial__check" d="M 76 101 L 93 118 L 126 83" />
+          <path
+            className="comet-dial__complete-glint"
+            d="M 100 23 A 77 77 0 0 1 177 100"
+          />
+        </g>
+        <g className="comet-dial__complete-check">
+          <path className="comet-dial__check" d="M 72 102 L 91 121 L 130 79" />
         </g>
       </svg>
 

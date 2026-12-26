@@ -117,55 +117,66 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
               <span className="text-sm font-medium text-[var(--ink)]">{s.role === "receiver" ? "Joined room" : "Room ready"}</span>
               <span className="text-xs text-[var(--muted)] tabular-nums">Expires in {s.formatTTL(s.ttl)}</span>
             </div>
-            <div className="mb-6">
-              <label className="block text-xs font-medium text-[var(--muted)] mb-2">Room code</label>
-              <div className="flex items-center gap-3 flex-wrap">
-                <p className="room-code font-[family-name:var(--font-instrument)] font-semibold text-2xl sm:text-3xl text-[var(--ink)] select-all tracking-widest">{s.roomCode}</p>
-                {s.role === "sender" && (
-                  <button type="button" onClick={() => s.copy(s.roomCode, "code")} className="h-9 px-3 rounded-lg border border-[var(--border-strong)] text-sm text-[var(--ink)]">
-                    {s.copyFeedback === "code" ? "Copied" : "Copy"}
-                  </button>
-                )}
-              </div>
-              {s.role === "sender" && s.roomLink && (
-                <div className="mt-3 space-y-3">
-                  <div className="flex gap-2">
-                    <input type="text" readOnly value={s.roomLink} className="min-w-0 flex-1 h-10 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg-soft)] text-sm text-[var(--ink)]" />
-                    <button type="button" onClick={() => s.copy(s.roomLink, "link")} className="h-10 px-3 rounded-lg border border-[var(--border-strong)] text-sm text-[var(--ink)] shrink-0">
-                      {s.copyFeedback === "link" ? "Copied" : "Copy link"}
-                    </button>
+
+            <div className={desktopDevice && s.role === "sender" && s.roomLink ? "grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_224px] gap-6 items-start" : ""}>
+              <div className="min-w-0">
+                <div className="mb-6">
+                  <label className="block text-xs font-medium text-[var(--muted)] mb-2">Room code</label>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <p className="room-code font-[family-name:var(--font-instrument)] font-semibold text-2xl sm:text-3xl text-[var(--ink)] select-all tracking-widest">{s.roomCode}</p>
+                    {s.role === "sender" && (
+                      <button type="button" onClick={() => s.copy(s.roomCode, "code")} className="h-9 px-3 rounded-lg border border-[var(--border-strong)] text-sm text-[var(--ink)]">
+                        {s.copyFeedback === "code" ? "Copied" : "Copy"}
+                      </button>
+                    )}
                   </div>
-                  {desktopDevice && (
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-soft)] p-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-xs font-medium text-[var(--ink)]">Scan to join this room</p>
-                        <button type="button" onClick={() => setShowQr((visible) => !visible)} className="text-xs font-medium text-[var(--accent)] hover:opacity-80">
-                          {showQr ? "Hide QR" : "Show QR"}
-                        </button>
-                      </div>
-                      {showQr && (
-                        <div className="mt-3 flex justify-center">
-                          <div className="rounded-xl bg-white p-3">
-                            <QRCodeSVG value={s.roomLink} size={164} level="M" includeMargin={true} bgColor="#ffffff" fgColor="#151515" aria-label="QR code to join this room" />
-                          </div>
-                        </div>
-                      )}
-                      <p className="mt-2 text-center text-[11px] text-[var(--muted)]">Open your phone camera and scan the code.</p>
+                  {s.role === "sender" && s.roomLink && (
+                    <div className="mt-3 flex gap-2">
+                      <input type="text" readOnly value={s.roomLink} className="min-w-0 flex-1 h-10 px-3 rounded-lg border border-[var(--border)] bg-[var(--bg-soft)] text-sm text-[var(--ink)]" />
+                      <button type="button" onClick={() => s.copy(s.roomLink, "link")} className="h-10 px-3 rounded-lg border border-[var(--border-strong)] text-sm text-[var(--ink)] shrink-0">
+                        {s.copyFeedback === "link" ? "Copied" : "Copy link"}
+                      </button>
                     </div>
                   )}
                 </div>
+
+                <p className="text-sm text-[var(--muted)] mb-1">
+                  Devices in room: <span className="text-[var(--ink)] font-medium tabular-nums">{s.peerCount}/2</span>
+                </p>
+                <p className="text-sm text-[var(--muted)] mb-5">{s.statusLine}</p>
+                {s.role === "sender" && (
+                  <SpecularButton size="md" radius={12} tint="#635bff" tintOpacity={0.98} textColor="#ffffff" lineColor="#c4b5fd" baseColor="#4c1d95" intensity={1.1} idleIntensity={0.4} disabled={!s.canSend} className="w-full" onClick={s.sendFilesNow}>
+                    {s.canSend ? "Send files" : "Waiting for connection…"}
+                  </SpecularButton>
+                )}
+                <button type="button" onClick={s.reset} className="w-full mt-3 h-10 rounded-xl text-sm text-[var(--muted)] hover:text-[var(--ink)] transition">Cancel</button>
+              </div>
+
+              {desktopDevice && s.role === "sender" && s.roomLink && (
+                <aside className="rounded-2xl border border-[var(--border)] bg-[var(--bg-soft)] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--ink)]">Scan to join</p>
+                      <p className="text-[11px] text-[var(--muted)] mt-0.5">Open your phone camera</p>
+                    </div>
+                    <button type="button" onClick={() => setShowQr((visible) => !visible)} className="text-xs font-medium text-[var(--accent)] hover:opacity-80 shrink-0">
+                      {showQr ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                  {showQr ? (
+                    <div className="mt-3 flex justify-center">
+                      <div className="rounded-xl bg-white p-3 shadow-sm">
+                        <QRCodeSVG value={s.roomLink} size={168} level="M" includeMargin={true} bgColor="#ffffff" fgColor="#151515" title="Scan to join this ArixDrop room" />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 h-[194px] rounded-xl border border-dashed border-[var(--border-strong)] flex items-center justify-center text-xs text-[var(--muted)]">
+                      QR code hidden
+                    </div>
+                  )}
+                </aside>
               )}
             </div>
-            <p className="text-sm text-[var(--muted)] mb-1">
-              Devices in room: <span className="text-[var(--ink)] font-medium tabular-nums">{s.peerCount}/2</span>
-            </p>
-            <p className="text-sm text-[var(--muted)] mb-5">{s.statusLine}</p>
-            {s.role === "sender" && (
-              <SpecularButton size="md" radius={12} tint="#635bff" tintOpacity={0.98} textColor="#ffffff" lineColor="#c4b5fd" baseColor="#4c1d95" intensity={1.1} idleIntensity={0.4} disabled={!s.canSend} className="w-full" onClick={s.sendFilesNow}>
-                {s.canSend ? "Send files" : "Waiting for connection…"}
-              </SpecularButton>
-            )}
-            <button type="button" onClick={s.reset} className="w-full mt-3 h-10 rounded-xl text-sm text-[var(--muted)] hover:text-[var(--ink)] transition">Cancel</button>
           </motion.div>
         )}
 

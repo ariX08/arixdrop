@@ -90,7 +90,9 @@ export default function CometDial({
         <path className="comet-dial__track" d={arcPath(START, START + SWEEP)} />
         <path
           className="comet-dial__progress"
-          d={percentage > 0 ? arcPath(START, angle) : ""}
+          d={arcPath(START, START + SWEEP)}
+          pathLength={100}
+          style={{ strokeDasharray: percentage + " 100" }}
         />
         <path
           className="comet-dial__tail"
@@ -100,6 +102,7 @@ export default function CometDial({
         <g
           className="comet-dial__head"
           transform={"translate(" + head[0].toFixed(3) + " " + head[1].toFixed(3) + ")"}
+          style={{ opacity: percentage > 0 ? 1 : 0 }}
         >
           <circle className="comet-dial__head-glow" r="12" />
           <circle className="comet-dial__head-core" r="4.5" />

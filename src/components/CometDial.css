@@ -47,7 +47,7 @@
   stroke: var(--cd-accent);
   stroke-width: 4.5;
   opacity: 0.82;
-  transition: d 160ms linear;
+  transition: stroke-dasharray 160ms linear;
 }
 
 .comet-dial__tail {

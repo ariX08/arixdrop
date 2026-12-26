@@ -141,3 +141,40 @@ input:focus:not(:focus-visible) {
   background: rgba(255, 255, 255, 0.35);
   border-radius: 4px;
 }
+
+
+/* Transfer surfaces: quiet depth, crisp separators, and restrained focus. */
+.room-panel {
+  border-color: color-mix(in srgb, var(--border) 82%, transparent);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 4%),
+    0 10px 30px rgb(15 23 42 / 8%);
+}
+
+html.dark .room-panel {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 20%),
+    0 16px 36px rgb(0 0 0 / 28%);
+}
+
+.room-panel button,
+.room-panel input {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.room-panel button:focus-visible,
+.room-panel input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-panel *,
+  .room-panel *::before,
+  .room-panel *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

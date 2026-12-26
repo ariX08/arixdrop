@@ -46,7 +46,6 @@ export default function CometDial({
 }: CometDialProps) {
   const percentage = Math.min(100, Math.max(0, Math.round(value)));
   const angle = START + (SWEEP * percentage) / 100;
-  const head = pointAt(angle);
   const tailStart = Math.max(START, angle - 24);
   const ticks = Array.from({ length: 57 }, (_, index) => {
     const tickAngle = START + (SWEEP * index) / 56;
@@ -99,15 +98,6 @@ export default function CometDial({
           d={percentage > 0 ? arcPath(tailStart, angle) : ""}
         />
 
-        <g
-          className="comet-dial__head"
-          transform={"translate(" + head[0].toFixed(3) + " " + head[1].toFixed(3) + ")"}
-          style={{ opacity: percentage > 0 ? 1 : 0 }}
-        >
-          <circle className="comet-dial__head-glow" r="12" />
-          <circle className="comet-dial__head-core" r="4.5" />
-        </g>
-
         <g className="comet-dial__complete-spin">
           <circle className="comet-dial__complete-ring" cx="100" cy="100" r="77" />
           <path
@@ -116,7 +106,7 @@ export default function CometDial({
           />
         </g>
         <g className="comet-dial__complete-check">
-          <path className="comet-dial__check" d="M 72 102 L 91 121 L 130 79" />
+          <path className="comet-dial__check" pathLength={100} d="M 72 102 L 91 121 L 130 79" />
         </g>
       </svg>
 

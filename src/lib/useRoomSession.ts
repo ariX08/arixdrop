@@ -655,7 +655,12 @@ export function useRoomSession({
             },
           };
         });
-        ch.send(JSON.stringify({ type: "file-done", index: fi, transferId }));
+        try {
+          ch.send(JSON.stringify({ type: "file-done", index: fi, transferId }));
+        } catch (error) {
+          resolvePendingFileAck();
+          throw error;
+        }
         await acknowledgement;
         if (transferCancelledRef.current) return;
         setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, progress: 1, status: "done" } : f)));

@@ -98,15 +98,26 @@ export default function CometDial({
           d={percentage > 0 ? arcPath(tailStart, angle) : ""}
         />
 
-        <g className="comet-dial__complete-spin">
-          <circle className="comet-dial__complete-ring" cx="100" cy="100" r="77" />
-          <path
-            className="comet-dial__complete-glint"
-            d="M 100 23 A 77 77 0 0 1 177 100"
+        <g className="comet-dial__success" aria-hidden="true">
+          <circle
+            className="comet-dial__success-track"
+            cx="100"
+            cy="100"
+            r="77"
+            pathLength={100}
           />
-        </g>
-        <g className="comet-dial__complete-check">
-          <path className="comet-dial__check" pathLength={100} d="M 72 102 L 91 121 L 130 79" />
+          <circle
+            className="comet-dial__success-ring"
+            cx="100"
+            cy="100"
+            r="77"
+            pathLength={100}
+          />
+          <path
+            className="comet-dial__success-tick"
+            pathLength={100}
+            d="M 72 102 L 91 121 L 130 79"
+          />
         </g>
       </svg>
 

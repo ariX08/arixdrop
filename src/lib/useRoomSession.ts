@@ -62,6 +62,7 @@ export function useRoomSession({
   const startedFromFiles = useRef(false);
   const restartAttempts = useRef(0);
   const transferCancelledRef = useRef(false);
+  const activeTransferIdRef = useRef("");
   const pendingFileAckRef = useRef<{ index: number; resolve: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   useEffect(() => {
@@ -230,6 +231,7 @@ export function useRoomSession({
     let chunks: BlobPart[] = [];
     let lastUi = 0;
     let recvT0 = 0;
+    let receiveTransferId = "";
 
     ch.onmessage = (ev) => {
       if (typeof ev.data !== "string") {
@@ -269,12 +271,15 @@ export function useRoomSession({
       }
 
       if (msg.type === "cancel") {
+        if (msg.transferId && activeTransferIdRef.current && msg.transferId !== activeTransferIdRef.current) return;
         transferCancelledRef.current = true;
         resolvePendingFileAck();
         receiveMeta = [];
         current = 0;
         received = 0;
         chunks = [];
+        receiveTransferId = "";
+        activeTransferIdRef.current = "";
         setSending(false);
         setFiles([]);
         setOverall(0);
@@ -285,7 +290,7 @@ export function useRoomSession({
       }
 
       if (who === "sender") {
-        if (msg.type === "file-ack" && pendingFileAckRef.current?.index === msg.index) {
+        if (msg.type === "file-ack" && msg.transferId === activeTransferIdRef.current && pendingFileAckRef.current?.index === msg.index) {
           resolvePendingFileAck();
         }
         return;
@@ -293,6 +298,8 @@ export function useRoomSession({
 
       if (msg.type === "manifest") {
         transferCancelledRef.current = false;
+        receiveTransferId = typeof msg.transferId === "string" ? msg.transferId : "";
+        activeTransferIdRef.current = receiveTransferId;
         receiveMeta = Array.isArray(msg.files) ? msg.files : [];
         current = 0;
         received = 0;
@@ -310,7 +317,7 @@ export function useRoomSession({
         );
         setOverall(0);
         setSpeed("—");
-      } else if (msg.type === "file-done") {
+      } else if (msg.type === "file-done" && (!msg.transferId || msg.transferId === receiveTransferId)) {
         const name = receiveMeta[current]?.name || "file";
         const blob = new Blob(chunks, { type: "application/octet-stream" });
         chunks = [];
@@ -324,7 +331,7 @@ export function useRoomSession({
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
         try {
-          ch.send(JSON.stringify({ type: "file-ack", index: current }));
+          ch.send(JSON.stringify({ type: "file-ack", index: current, transferId: receiveTransferId }));
         } catch {
           /* The sender will surface an acknowledgement timeout. */
         }
@@ -573,6 +580,10 @@ export function useRoomSession({
     }
 
     transferCancelledRef.current = false;
+    const transferId = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    activeTransferIdRef.current = transferId;
     setSending(true);
     setState("transfer");
     setFiles(selected.map((f) => ({ name: f.name, size: f.size, progress: 0, status: "queued" as const })));
@@ -582,7 +593,7 @@ export function useRoomSession({
     let lastUi = 0;
 
     try {
-      ch.send(JSON.stringify({ type: "manifest", files: selected.map((f) => ({ name: f.name, size: f.size })) }));
+      ch.send(JSON.stringify({ type: "manifest", transferId, files: selected.map((f) => ({ name: f.name, size: f.size })) }));
 
       for (let fi = 0; fi < selected.length; fi++) {
         if (transferCancelledRef.current) return;
@@ -644,7 +655,7 @@ export function useRoomSession({
             },
           };
         });
-        ch.send(JSON.stringify({ type: "file-done", index: fi }));
+        ch.send(JSON.stringify({ type: "file-done", index: fi, transferId }));
         await acknowledgement;
         if (transferCancelledRef.current) return;
         setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, progress: 1, status: "done" } : f)));
@@ -670,12 +681,13 @@ export function useRoomSession({
     const ch = channelRef.current;
     if (ch?.readyState === "open") {
       try {
-        ch.send(JSON.stringify({ type: "cancel" }));
+        ch.send(JSON.stringify({ type: "cancel", transferId: activeTransferIdRef.current }));
       } catch {
         /* Local cancellation still takes effect if the peer has disconnected. */
       }
     }
     resolvePendingFileAck();
+    activeTransferIdRef.current = "";
     setSending(false);
     setFiles([]);
     setOverall(0);
@@ -695,6 +707,7 @@ export function useRoomSession({
   function reset() {
     transferCancelledRef.current = true;
     resolvePendingFileAck();
+    activeTransferIdRef.current = "";
     clearTimers();
     disconnectSignaling();
     teardownRtc();

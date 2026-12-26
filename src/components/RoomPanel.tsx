@@ -66,7 +66,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
   const transferred = Math.round(s.overall * totalBytes);
 
   return (
-    <div className="glass rounded-2xl overflow-hidden" role="region" aria-label="Transfer room">
+    <div className="glass room-panel rounded-2xl overflow-hidden" role="region" aria-label="Transfer room">
       <AnimatePresence mode="wait">
         {s.awaitingVerify && (
           <motion.div key="verify" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8">
@@ -181,7 +181,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
         )}
 
         {!s.awaitingVerify && s.state === "transfer" && (
-          <motion.div key="transfer" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8">
+          <motion.div key="transfer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.28, ease: "easeOut" }} className="p-7 sm:p-9">
             <div className="flex items-center justify-between gap-3 mb-3">
               <span className="text-sm font-medium text-[var(--ink)]">
                 {s.role === "receiver" ? "Receiving" : "Sending"}
@@ -232,11 +232,11 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
         )}
 
         {!s.awaitingVerify && s.state === "complete" && (
-          <motion.div key="complete" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8 text-center">
+          <motion.div key="complete" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.32, ease: "easeOut" }} className="p-7 sm:p-9 text-center">
             <div className="flex justify-center mb-3">
               <CometDial value={100} completed size={184} label="Transfer complete" />
             </div>
-            <h3 className="font-[family-name:var(--font-instrument)] font-semibold text-xl text-[var(--ink)] mb-1">
+            <h3 className="font-[family-name:var(--font-instrument)] font-semibold text-[22px] tracking-[-0.025em] text-[var(--ink)] mb-1">
               {s.role === "receiver" ? "Files received" : "Transfer complete"}
             </h3>
             <p className="text-sm text-[var(--muted)] mb-5 max-w-[28ch] mx-auto">

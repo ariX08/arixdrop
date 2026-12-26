@@ -146,7 +146,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
                       {showQr && (
                         <div className="mt-3 flex justify-center">
                           <div className="rounded-xl bg-white p-3">
-                            <QRCodeSVG value={s.roomLink} size={164} level="M" includeMargin={false} bgColor="#ffffff" fgColor="#151515" aria-label="QR code to join this room" />
+                            <QRCodeSVG value={s.roomLink} size={164} level="M" includeMargin={true} bgColor="#ffffff" fgColor="#151515" aria-label="QR code to join this room" />
                           </div>
                         </div>
                       )}

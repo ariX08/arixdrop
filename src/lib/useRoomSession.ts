@@ -61,6 +61,8 @@ export function useRoomSession({
   const lastJoinNonce = useRef(0);
   const startedFromFiles = useRef(false);
   const restartAttempts = useRef(0);
+  const transferCancelledRef = useRef(false);
+  const pendingFileAckRef = useRef<{ index: number; resolve: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   useEffect(() => {
     if (initialFiles?.length && !startedFromFiles.current) {
@@ -100,8 +102,23 @@ export function useRoomSession({
     signalingRef.current = null;
   }, []);
 
+  function resolvePendingFileAck() {
+    const pending = pendingFileAckRef.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingFileAckRef.current = null;
+    pending.resolve();
+  }
+
   useEffect(
     () => () => {
+      transferCancelledRef.current = true;
+      const pending = pendingFileAckRef.current;
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingFileAckRef.current = null;
+        pending.resolve();
+      }
       clearTimers();
       disconnectSignaling();
       teardownRtc();
@@ -206,7 +223,6 @@ export function useRoomSession({
     ch.onerror = () => {
       setStatusLine("Data channel error");
     };
-    if (who !== "receiver") return;
 
     let receiveMeta: { name: string; size: number }[] = [];
     let current = 0;
@@ -216,73 +232,110 @@ export function useRoomSession({
     let recvT0 = 0;
 
     ch.onmessage = (ev) => {
-      if (typeof ev.data === "string") {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === "manifest") {
-            receiveMeta = msg.files;
-            current = 0;
-            received = 0;
-            chunks = [];
-            lastUi = 0;
-            recvT0 = performance.now();
-            setState("transfer");
-            setFiles(
-              receiveMeta.map((f: { name: string; size: number }) => ({
-                name: f.name,
-                size: f.size,
-                progress: 0,
-                status: "queued" as const,
-              }))
-            );
-            setOverall(0);
-          } else if (msg.type === "file-done") {
-            const name = receiveMeta[current]?.name || "file";
-            const blob = new Blob(chunks, { type: "application/octet-stream" });
-            chunks = [];
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = name;
-            a.rel = "noopener";
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
-            received = 0;
-            setFiles((prev) =>
-              prev.map((f, i) => (i === current ? { ...f, progress: 1, status: "done" } : f))
-            );
-            current += 1;
-            if (current >= receiveMeta.length) {
-              setOverall(1);
-              setState("complete");
+      if (typeof ev.data !== "string") {
+        if (who !== "receiver" || transferCancelledRef.current) return;
+        const raw = ev.data as ArrayBuffer;
+        const meta = receiveMeta[current];
+        if (!meta) return;
+        chunks.push(raw);
+        received += raw.byteLength;
+        const total = meta.size || 1;
+        const p = Math.min(1, received / total);
+        const doneSizes = receiveMeta.slice(0, current).reduce((a, f) => a + f.size, 0);
+        const all = receiveMeta.reduce((a, f) => a + f.size, 0) || 1;
+        const overallP = Math.min(1, (doneSizes + received) / all);
+        const now = performance.now();
+        if (now - lastUi > 150 || p >= 1) {
+          lastUi = now;
+          setFiles((prev) =>
+            prev.map((f, i) => (i === current ? { ...f, progress: p, status: "transferring" } : f))
+          );
+          setOverall(overallP);
+          if (recvT0) {
+            const elapsed = (now - recvT0) / 1000;
+            if (elapsed > 0.25) {
+              setSpeed(((doneSizes + received) / (1024 * 1024) / elapsed).toFixed(1) + " MB/s");
             }
           }
-        } catch { /* */ }
+        }
         return;
       }
 
-      const raw = ev.data as ArrayBuffer;
-      chunks.push(raw);
-      received += raw.byteLength;
-      const total = receiveMeta[current]?.size || 1;
-      const p = Math.min(1, received / total);
-      const doneSizes = receiveMeta.slice(0, current).reduce((a, f) => a + f.size, 0);
-      const all = receiveMeta.reduce((a, f) => a + f.size, 0) || 1;
-      const overallP = (doneSizes + received) / all;
-      const now = performance.now();
-      if (now - lastUi > 150 || p >= 1) {
-        lastUi = now;
-        setFiles((prev) =>
-          prev.map((f, i) => (i === current ? { ...f, progress: p, status: "transferring" } : f))
+      let msg: any;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+
+      if (msg.type === "cancel") {
+        transferCancelledRef.current = true;
+        resolvePendingFileAck();
+        receiveMeta = [];
+        current = 0;
+        received = 0;
+        chunks = [];
+        setSending(false);
+        setFiles([]);
+        setOverall(0);
+        setSpeed("—");
+        setStatusLine("Transfer cancelled by the other device. You can start another transfer.");
+        setState("waiting");
+        return;
+      }
+
+      if (who === "sender") {
+        if (msg.type === "file-ack" && pendingFileAckRef.current?.index === msg.index) {
+          resolvePendingFileAck();
+        }
+        return;
+      }
+
+      if (msg.type === "manifest") {
+        transferCancelledRef.current = false;
+        receiveMeta = Array.isArray(msg.files) ? msg.files : [];
+        current = 0;
+        received = 0;
+        chunks = [];
+        lastUi = 0;
+        recvT0 = performance.now();
+        setState("transfer");
+        setFiles(
+          receiveMeta.map((f: { name: string; size: number }) => ({
+            name: f.name,
+            size: f.size,
+            progress: 0,
+            status: "queued" as const,
+          }))
         );
-        setOverall(overallP);
-        if (recvT0) {
-          const elapsed = (now - recvT0) / 1000;
-          if (elapsed > 0.25) {
-            setSpeed(`${((doneSizes + received) / (1024 * 1024) / elapsed).toFixed(1)} MB/s`);
-          }
+        setOverall(0);
+        setSpeed("—");
+      } else if (msg.type === "file-done") {
+        const name = receiveMeta[current]?.name || "file";
+        const blob = new Blob(chunks, { type: "application/octet-stream" });
+        chunks = [];
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        try {
+          ch.send(JSON.stringify({ type: "file-ack", index: current }));
+        } catch {
+          /* The sender will surface an acknowledgement timeout. */
+        }
+        received = 0;
+        setFiles((prev) =>
+          prev.map((f, i) => (i === current ? { ...f, progress: 1, status: "done" } : f))
+        );
+        current += 1;
+        if (current >= receiveMeta.length) {
+          setOverall(1);
+          setState("complete");
         }
       }
     };
@@ -518,6 +571,8 @@ export function useRoomSession({
       setStatusLine("Wait until both devices are connected, then try again.");
       return;
     }
+
+    transferCancelledRef.current = false;
     setSending(true);
     setState("transfer");
     setFiles(selected.map((f) => ({ name: f.name, size: f.size, progress: 0, status: "queued" as const })));
@@ -525,49 +580,108 @@ export function useRoomSession({
     let sentTotal = 0;
     const t0 = performance.now();
     let lastUi = 0;
-    ch.send(JSON.stringify({ type: "manifest", files: selected.map((f) => ({ name: f.name, size: f.size })) }));
-    for (let fi = 0; fi < selected.length; fi++) {
-      const file = selected[fi];
-      let offset = 0;
-      setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, status: "transferring" } : f)));
-      while (offset < file.size) {
-        while (ch.bufferedAmount > BUFFER_HIGH) {
-          await new Promise<void>((resolve) => {
-            const done = () => {
-              ch.removeEventListener("bufferedamountlow", done);
-              resolve();
-            };
-            ch.addEventListener("bufferedamountlow", done);
-            setTimeout(() => {
-              if (ch.bufferedAmount <= BUFFER_HIGH / 2) {
-                ch.removeEventListener("bufferedamountlow", done);
+
+    try {
+      ch.send(JSON.stringify({ type: "manifest", files: selected.map((f) => ({ name: f.name, size: f.size })) }));
+
+      for (let fi = 0; fi < selected.length; fi++) {
+        if (transferCancelledRef.current) return;
+        const file = selected[fi];
+        let offset = 0;
+        setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, status: "transferring" } : f)));
+
+        while (offset < file.size) {
+          while (ch.bufferedAmount > BUFFER_HIGH) {
+            if (transferCancelledRef.current) return;
+            await new Promise<void>((resolve) => {
+              let settled = false;
+              const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timeout);
+                ch.removeEventListener("bufferedamountlow", finish);
                 resolve();
-              }
-            }, 50);
-          });
-        }
-        const slice = file.slice(offset, offset + CHUNK_SIZE);
-        const buf = await slice.arrayBuffer();
-        ch.send(buf);
-        offset += buf.byteLength;
-        sentTotal += buf.byteLength;
-        const now = performance.now();
-        if (now - lastUi > 150 || offset >= file.size) {
-          lastUi = now;
-          setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, progress: offset / file.size } : f)));
-          setOverall(sentTotal / totalSize);
-          const elapsed = (now - t0) / 1000;
-          if (elapsed > 0.25) {
-            setSpeed(`${(sentTotal / (1024 * 1024) / elapsed).toFixed(1)} MB/s`);
+              };
+              const timeout = setTimeout(finish, 80);
+              ch.addEventListener("bufferedamountlow", finish, { once: true });
+            });
+          }
+
+          if (transferCancelledRef.current) return;
+          if (ch.readyState !== "open") throw new Error("The peer connection closed during transfer.");
+
+          const slice = file.slice(offset, offset + CHUNK_SIZE);
+          const buf = await slice.arrayBuffer();
+          if (transferCancelledRef.current) return;
+          ch.send(buf);
+          offset += buf.byteLength;
+          sentTotal += buf.byteLength;
+
+          const now = performance.now();
+          if (now - lastUi > 150 || offset >= file.size) {
+            lastUi = now;
+            setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, progress: offset / Math.max(1, file.size) } : f)));
+            setOverall(sentTotal / totalSize);
+            const elapsed = (now - t0) / 1000;
+            if (elapsed > 0.25) {
+              setSpeed((sentTotal / (1024 * 1024) / elapsed).toFixed(1) + " MB/s");
+            }
           }
         }
+
+        if (transferCancelledRef.current) return;
+        const acknowledgement = new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            if (pendingFileAckRef.current?.index === fi) pendingFileAckRef.current = null;
+            reject(new Error("The receiving device did not confirm the file. Check the connection and try again."));
+          }, 30_000);
+          pendingFileAckRef.current = {
+            index: fi,
+            timer,
+            resolve: () => {
+              clearTimeout(timer);
+              resolve();
+            },
+          };
+        });
+        ch.send(JSON.stringify({ type: "file-done", index: fi }));
+        await acknowledgement;
+        if (transferCancelledRef.current) return;
+        setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, progress: 1, status: "done" } : f)));
       }
-      ch.send(JSON.stringify({ type: "file-done", index: fi }));
-      setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, progress: 1, status: "done" } : f)));
+
+      if (transferCancelledRef.current) return;
+      setOverall(1);
+      setState("complete");
+    } catch (e) {
+      if (!transferCancelledRef.current) {
+        setErrorTitle("Transfer interrupted");
+        setErrorDetail(e instanceof Error ? e.message : "The connection stopped before the transfer finished.");
+        setState("error");
+      }
+    } finally {
+      setSending(false);
     }
-    setOverall(1);
-    setState("complete");
+  }
+
+  function cancelTransfer() {
+    if (state !== "transfer") return;
+    transferCancelledRef.current = true;
+    const ch = channelRef.current;
+    if (ch?.readyState === "open") {
+      try {
+        ch.send(JSON.stringify({ type: "cancel" }));
+      } catch {
+        /* Local cancellation still takes effect if the peer has disconnected. */
+      }
+    }
+    resolvePendingFileAck();
     setSending(false);
+    setFiles([]);
+    setOverall(0);
+    setSpeed("—");
+    setStatusLine("Transfer cancelled. You can try again while both devices stay connected.");
+    setState("waiting");
   }
 
   async function copy(text: string, kind: "code" | "link") {
@@ -579,6 +693,8 @@ export function useRoomSession({
   }
 
   function reset() {
+    transferCancelledRef.current = true;
+    resolvePendingFileAck();
     clearTimers();
     disconnectSignaling();
     teardownRtc();
@@ -617,6 +733,6 @@ export function useRoomSession({
     errorTitle, errorDetail, copyFeedback, pendingNames, statusLine,
     peerCount, channelReady, sending, turnstileToken, setTurnstileToken,
     zipping, awaitingVerify, canSend, canCreate,
-    confirmAndCreateRoom, sendFilesNow, copy, reset, formatTTL,
+    confirmAndCreateRoom, sendFilesNow, cancelTransfer, copy, reset, formatTTL,
   };
 }

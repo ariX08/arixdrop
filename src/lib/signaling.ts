@@ -13,9 +13,41 @@ export type SignalingEvent =
   | { type: "socket-error"; message: string };
 
 function baseWsUrl(): string {
-  const base = (process.env.NEXT_PUBLIC_SIGNALING_URL || SIGNALING_URL).replace(/\/$/, "");
-  if (base.endsWith("/ws")) return base;
-  return `${base}/ws`;
+  const configured = SIGNALING_URL.trim();
+  if (!configured) {
+    throw new Error(
+      "Signaling server is not configured. Set NEXT_PUBLIC_SIGNALING_URL to your Cloudflare Worker WebSocket URL."
+    );
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(configured);
+  } catch {
+    throw new Error("Invalid signaling URL. Use your Cloudflare Worker wss:// URL.");
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const isLoopback =
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "127.0.0.1" ||
+    hostname === "0.0.0.0" ||
+    hostname === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname);
+
+  if (process.env.NODE_ENV === "production" && isLoopback) {
+    throw new Error(
+      "A localhost signaling URL is only valid in development. Configure NEXT_PUBLIC_SIGNALING_URL with your deployed Cloudflare Worker URL."
+    );
+  }
+
+  if (parsed.protocol !== "wss:" && !(process.env.NODE_ENV === "development" && parsed.protocol === "ws:")) {
+    throw new Error("Signaling must use wss:// in deployed environments.");
+  }
+
+  const base = configured.replace(/\/+$/, "");
+  return base.endsWith("/ws") ? base : `${base}/ws`;
 }
 
 export class SignalingClient {

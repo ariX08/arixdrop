@@ -632,7 +632,7 @@ export function useRoomSession({
         setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, status: "transferring" } : f)));
 
         while (offset < file.size) {
-          while (ch.bufferedAmount > BUFFER_HIGH) {
+          while (ch.readyState === "open" && ch.bufferedAmount > BUFFER_HIGH) {
             if (transferCancelledRef.current) return;
             await waitForBufferSpace(ch);
           }

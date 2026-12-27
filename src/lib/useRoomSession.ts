@@ -12,6 +12,36 @@ import {
 import { SignalingClient } from "@/lib/signaling";
 import { prepareFilesForTransfer } from "@/lib/zip";
 
+function waitForBufferSpace(channel: RTCDataChannel): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      channel.removeEventListener("bufferedamountlow", finish);
+      channel.removeEventListener("close", finish);
+      resolve();
+    };
+
+    channel.addEventListener("bufferedamountlow", finish);
+    channel.addEventListener("close", finish);
+
+    // Re-check after subscribing to avoid missing an event between the
+    // bufferedAmount check and listener registration.
+    if (channel.readyState !== "open" || channel.bufferedAmount <= BUFFER_HIGH) {
+      finish();
+      return;
+    }
+
+    // A slow fallback also makes cancellation and unusual browser behavior
+    // responsive without throttling normal transfers.
+    fallbackTimer = setTimeout(finish, 250);
+  });
+}
+
 export interface UseRoomSessionArgs {
   joinRequest?: { code: string; nonce: number } | null;
   initialFiles?: File[] | null;
@@ -604,18 +634,7 @@ export function useRoomSession({
         while (offset < file.size) {
           while (ch.bufferedAmount > BUFFER_HIGH) {
             if (transferCancelledRef.current) return;
-            await new Promise<void>((resolve) => {
-              let settled = false;
-              const finish = () => {
-                if (settled) return;
-                settled = true;
-                clearTimeout(timeout);
-                ch.removeEventListener("bufferedamountlow", finish);
-                resolve();
-              };
-              const timeout = setTimeout(finish, 80);
-              ch.addEventListener("bufferedamountlow", finish, { once: true });
-            });
+            await waitForBufferSpace(ch);
           }
 
           if (transferCancelledRef.current) return;

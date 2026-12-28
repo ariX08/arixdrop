@@ -3,9 +3,6 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import CodeSlots from "./CodeSlots";
-import { TurnstileWidget } from "./TurnstileWidget";
-
-const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
 interface JoinModalProps {
   open: boolean;
@@ -17,13 +14,11 @@ interface JoinModalProps {
 export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModalProps) {
   const [code, setCode] = useState(initialCode);
   const [status, setStatus] = useState<"idle" | "error" | "success">("idle");
-  const [token, setToken] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setCode(initialCode.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6));
       setStatus("idle");
-      setToken(null);
     }
   }, [open, initialCode]);
 
@@ -38,16 +33,12 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
   function tryJoin(value: string) {
     const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (cleaned.length !== 6) return;
-    if (SITE_KEY && !token) {
-      setStatus("error");
-      return;
-    }
     setStatus("success");
     setTimeout(() => onJoin(cleaned), 350);
   }
 
   const codeReady = code.replace(/[^A-Z0-9]/gi, "").length === 6;
-  const canJoin = codeReady && (!SITE_KEY || !!token);
+  const canJoin = codeReady;
 
   return (
     <AnimatePresence>
@@ -72,19 +63,19 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
               Enter room code
             </h2>
             <p className="text-sm text-[var(--muted)] mb-6">
-              Type the 6-character code from the sender.
+              Enter the 12-character code from the sender.
             </p>
 
             <div className="flex justify-center mb-5 overflow-x-auto">
               <CodeSlots
-                length={6}
+                length={12}
                 value={code}
                 onChange={(v) => {
                   setCode(v.toUpperCase());
                   setStatus("idle");
                 }}
                 onComplete={(v) => {
-                  if (!SITE_KEY || token) tryJoin(v);
+                  tryJoin(v);
                 }}
                 status={status}
                 autoFocus
@@ -93,21 +84,10 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
                 slotColor="rgba(99, 91, 255, 0.1)"
                 digitColor="var(--ink)"
                 dangerColor="#df1b41"
-                slotSize={44}
-                gap={8}
+                slotSize={23}
+                gap={2}
                 radius={12}
                 ariaLabel="Room code"
-              />
-            </div>
-
-            <div className="flex justify-center mb-2">
-              <TurnstileWidget
-                onSuccess={(t) => {
-                  setToken(t);
-                  setStatus("idle");
-                }}
-                onError={() => setToken(null)}
-                onExpire={() => setToken(null)}
               />
             </div>
 

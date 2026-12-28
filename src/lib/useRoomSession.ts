@@ -430,8 +430,10 @@ export function useRoomSession({
           if (!writer || !handle) throw new Error("The temporary file could not be finalized.");
           await writer.close();
           receiveWriterRef.current = null;
+          if (transferCancelledRef.current) return;
 
           const savedFile = await handle.getFile();
+          if (transferCancelledRef.current) return;
           const cleanupRoot = receiveOpfsRootRef.current;
           const cleanupName = receiveTempNameRef.current;
           const url = URL.createObjectURL(savedFile);
@@ -998,7 +1000,7 @@ export function useRoomSession({
           const timer = setTimeout(() => {
             if (pendingFileAckRef.current?.index === fi) pendingFileAckRef.current = null;
             reject(new Error("The receiving device did not confirm the file. Check the connection and try again."));
-          }, 30_000);
+          }, 5 * 60_000);
           pendingFileAckRef.current = {
             index: fi,
             timer,

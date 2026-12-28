@@ -72,7 +72,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
           <motion.div key="verify" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8">
             <div className="flex items-center justify-between mb-5">
               <span className="text-sm font-medium text-[var(--ink)]">Ready to create room</span>
-              <button type="button" onClick={s.reset} className="text-xs text-[var(--muted)] hover:text-[var(--ink)]">Cancel</button>
+              <button type="button" onClick={s.reset} className="text-xs text-[var(--muted)] transition-colors hover:text-red-600 dark:hover:text-red-400">Cancel</button>
             </div>
             {s.pendingNames.length > 0 && (
               <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--accent-soft)] p-3">
@@ -84,7 +84,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
                 </ul>
               </div>
             )}
-            <p className="text-sm text-[var(--muted)] mb-3 text-center">Verify you&apos;re human to create the room</p>
+            <p className="text-sm text-[var(--muted)] mb-3 text-center">Quick security check before creating your room</p>
             <TurnstileWidget
               size="normal"
               action="create_room"
@@ -150,7 +150,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
                     {s.canSend ? "Send files" : "Waiting for connection…"}
                   </SpecularButton>
                 )}
-                <button type="button" onClick={s.reset} className="w-full mt-3 h-10 rounded-xl text-sm text-[var(--muted)] hover:text-[var(--ink)] transition">Cancel</button>
+                <button type="button" onClick={s.reset} className="w-full mt-3 h-10 rounded-xl text-sm text-[var(--muted)] transition-colors hover:text-red-600 dark:hover:text-red-400">Cancel</button>
               </div>
 
               {desktopDevice && s.role === "sender" && s.roomLink && (

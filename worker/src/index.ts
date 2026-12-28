@@ -212,7 +212,7 @@ async function verifyTurnstile(
   origin: string,
   remoteIp: string | null
 ): Promise<boolean> {
-  if (!env.TURNSTILE_SECRET_KEY || !token || token.length > 4096) return false;
+  if (!env.TURNSTILE_SECRET_KEY || !token || token.length > 2048) return false;
 
   const form = new URLSearchParams();
   form.set("secret", env.TURNSTILE_SECRET_KEY);
@@ -654,10 +654,15 @@ export class RoomDO {
         payloadRecord.candidate.length > 8192 ||
         (payloadRecord.sdpMid !== undefined &&
           payloadRecord.sdpMid !== null &&
-          typeof payloadRecord.sdpMid !== "string") ||
+          (typeof payloadRecord.sdpMid !== "string" || payloadRecord.sdpMid.length > 64)) ||
         (payloadRecord.sdpMLineIndex !== undefined &&
           payloadRecord.sdpMLineIndex !== null &&
-          typeof payloadRecord.sdpMLineIndex !== "number")
+          (typeof payloadRecord.sdpMLineIndex !== "number" ||
+            !Number.isInteger(payloadRecord.sdpMLineIndex) ||
+            payloadRecord.sdpMLineIndex < 0 ||
+            payloadRecord.sdpMLineIndex > 64)) ||
+        (payloadRecord.usernameFragment !== undefined &&
+          (typeof payloadRecord.usernameFragment !== "string" || payloadRecord.usernameFragment.length > 256))
       ) {
         try { socket.close(4400, "Invalid ICE candidate"); } catch { /* */ }
         return;
@@ -708,7 +713,13 @@ export class RoomDO {
     clearTimeout(connection.authTimer);
     this.connections.delete(socket);
 
-    if (connection.role !== null) {
+    if (connection.role === "sender") {
+      // The room invite is invalidated as soon as its owner leaves.
+      void this.expireRoom().catch(() => { /* best effort; expiry alarm remains */ });
+      return;
+    }
+
+    if (connection.role === "receiver") {
       for (const [otherSocket, otherConnection] of this.connections) {
         if (otherConnection.role !== null && otherSocket.readyState === WebSocket.OPEN) {
           try {
@@ -769,6 +780,13 @@ export default {
       const code = url.searchParams.get("room") || "";
       if (!ROOM_CODE_RE.test(code)) {
         return textResponse("Room not found", 404, origin);
+      }
+
+      const globalRate = await checkRateLimit(env, request, "join-global", 6000, 60_000, "all");
+      if (!globalRate.allowed) {
+        const response = textResponse("The room service is busy. Try again shortly.", 429, origin);
+        response.headers.set("Retry-After", String(globalRate.retryAfter));
+        return response;
       }
 
       const rate = await checkRateLimit(env, request, "join", 20, 60_000);

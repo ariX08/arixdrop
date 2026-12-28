@@ -1,6 +1,7 @@
 name = "arixdrop-signaling"
 main = "src/index.ts"
 compatibility_date = "2026-12-28"
+keep_vars = true
 
 # APP_ORIGINS is an exact, comma-separated allowlist of frontend origins.
 # Set it in the Cloudflare dashboard for each environment. An empty value

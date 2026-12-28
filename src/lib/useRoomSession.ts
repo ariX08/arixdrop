@@ -30,7 +30,7 @@ interface OpfsDirectoryHandleLike {
 
 const RECEIVE_PAUSE_AT = 8 * 1024 * 1024;
 const RECEIVE_RESUME_AT = 2 * 1024 * 1024;
-const MAX_MEMORY_FALLBACK = 256 * 1024 * 1024;
+const MAX_MEMORY_FALLBACK = 64 * 1024 * 1024;
 
 function waitForBufferSpace(channel: RTCDataChannel): Promise<void> {
   return new Promise((resolve) => {
@@ -197,14 +197,16 @@ export function useRoomSession({
   }
 
   async function openReceiverFile(transferId: string, index: number, size: number) {
-    const storage = navigator.storage as StorageManager & {
+    const storage = navigator.storage as (StorageManager & {
       getDirectory?: () => Promise<OpfsDirectoryHandleLike>;
-    };
-    if (typeof storage.getDirectory !== "function") {
+    }) | undefined;
+    if (!storage || typeof storage.getDirectory !== "function") {
       throw new Error("Disk-backed receiving is not supported by this browser.");
     }
 
-    const estimate = await navigator.storage.estimate().catch(() => null);
+    const estimate = typeof storage.estimate === "function"
+      ? await storage.estimate().catch(() => null)
+      : null;
     if (estimate?.quota !== undefined && estimate?.usage !== undefined) {
       const available = Math.max(0, estimate.quota - estimate.usage);
       if (size > available) {
@@ -689,8 +691,8 @@ export function useRoomSession({
             ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "opfs" }));
           } catch (error) {
             if (transferCancelledRef.current) return;
-            const storage = navigator.storage as StorageManager & { getDirectory?: () => Promise<OpfsDirectoryHandleLike> };
-            if (typeof storage.getDirectory !== "function") {
+            const storage = navigator.storage as (StorageManager & { getDirectory?: () => Promise<OpfsDirectoryHandleLike> }) | undefined;
+            if (!storage || typeof storage.getDirectory !== "function") {
               if (receiveMeta[0].size > MAX_MEMORY_FALLBACK) {
                 failReceive(ch, receiveTransferId, new Error("This browser cannot stream large files to disk. Use an up-to-date browser with disk-backed file storage."));
                 return;

@@ -25,6 +25,7 @@ interface OpfsFileHandleLike {
 
 interface OpfsDirectoryHandleLike {
   getFileHandle(name: string, options: { create: true }): Promise<OpfsFileHandleLike>;
+  removeEntry?: (name: string) => Promise<void>;
 }
 
 const RECEIVE_PAUSE_AT = 8 * 1024 * 1024;
@@ -118,6 +119,8 @@ export function useRoomSession({
   } | null>(null);
   const receiveWriterRef = useRef<WritableFileStreamLike | null>(null);
   const receiveFileHandleRef = useRef<OpfsFileHandleLike | null>(null);
+  const receiveOpfsRootRef = useRef<OpfsDirectoryHandleLike | null>(null);
+  const receiveTempNameRef = useRef<string | null>(null);
   const receiveWriteChainRef = useRef<Promise<void>>(Promise.resolve());
   const receiveQueuedBytesRef = useRef(0);
   const receivePausedRef = useRef(false);
@@ -211,10 +214,25 @@ export function useRoomSession({
 
     const root = await storage.getDirectory();
     const safeTransferId = transferId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    if (transferCancelledRef.current) throw new Error("Transfer cancelled.");
     const internalName = `arixdrop-${safeTransferId}-${index}.part`;
     const handle = await root.getFileHandle(internalName, { create: true });
+    if (transferCancelledRef.current) {
+      try { await root.removeEntry?.(internalName); } catch { /* */ }
+      throw new Error("Transfer cancelled.");
+    }
     receiveFileHandleRef.current = handle;
+    receiveOpfsRootRef.current = root;
+    receiveTempNameRef.current = internalName;
     const writer = await handle.createWritable();
+    if (transferCancelledRef.current) {
+      try { await writer.abort?.(); } catch { /* */ }
+      try { await root.removeEntry?.(internalName); } catch { /* */ }
+      receiveFileHandleRef.current = null;
+      receiveOpfsRootRef.current = null;
+      receiveTempNameRef.current = null;
+      throw new Error("Transfer cancelled.");
+    }
 
     receiveWriterRef.current = writer;
     receiveWriteChainRef.current = Promise.resolve();
@@ -226,8 +244,12 @@ export function useRoomSession({
   function cleanupReceiveStorage() {
     const writer = receiveWriterRef.current;
     const handle = receiveFileHandleRef.current;
+    const root = receiveOpfsRootRef.current;
+    const tempName = receiveTempNameRef.current;
     receiveWriterRef.current = null;
     receiveFileHandleRef.current = null;
+    receiveOpfsRootRef.current = null;
+    receiveTempNameRef.current = null;
     receiveQueuedBytesRef.current = 0;
     receivePausedRef.current = false;
     receiveModeRef.current = null;
@@ -235,7 +257,10 @@ export function useRoomSession({
     void (async () => {
       try { await receiveWriteChainRef.current; } catch { /* */ }
       try { await writer?.abort?.(); } catch { /* */ }
-      try { await handle?.remove?.(); } catch { /* */ }
+      try {
+        if (root && tempName && root.removeEntry) await root.removeEntry(tempName);
+        else await handle?.remove?.();
+      } catch { /* */ }
     })();
   }
 
@@ -399,6 +424,7 @@ export function useRoomSession({
         if (receiveModeRef.current === "opfs") {
           if (transferCancelledRef.current) return;
           await receiveWriteChainRef.current;
+          if (transferCancelledRef.current) return;
           const writer = receiveWriterRef.current;
           const handle = receiveFileHandleRef.current;
           if (!writer || !handle) throw new Error("The temporary file could not be finalized.");
@@ -406,6 +432,8 @@ export function useRoomSession({
           receiveWriterRef.current = null;
 
           const savedFile = await handle.getFile();
+          const cleanupRoot = receiveOpfsRootRef.current;
+          const cleanupName = receiveTempNameRef.current;
           const url = URL.createObjectURL(savedFile);
           const a = document.createElement("a");
           a.href = url;
@@ -418,9 +446,15 @@ export function useRoomSession({
           // Keep the OPFS file alive while the browser starts its download.
           setTimeout(() => {
             URL.revokeObjectURL(url);
-            if (handle.remove) void handle.remove().catch(() => { /* best effort */ });
+            if (cleanupRoot && cleanupName && cleanupRoot.removeEntry) {
+              void cleanupRoot.removeEntry(cleanupName).catch(() => { /* best effort */ });
+            } else if (handle.remove) {
+              void handle.remove().catch(() => { /* best effort */ });
+            }
           }, 10 * 60 * 1000);
           receiveFileHandleRef.current = null;
+          receiveOpfsRootRef.current = null;
+          receiveTempNameRef.current = null;
         } else {
           const blob = new Blob(chunks, { type: "application/octet-stream" });
           chunks = [];
@@ -445,6 +479,8 @@ export function useRoomSession({
 
         if (current < receiveMeta.length && receiveModeRef.current === "opfs") {
           await openReceiverFile(receiveTransferId, current, receiveMeta[current].size);
+        } else if (current < receiveMeta.length && receiveMeta[current].size > MAX_MEMORY_FALLBACK) {
+          throw new Error("This browser cannot stream the next large file to disk. Use a current browser with disk-backed file storage.");
         }
 
         ch.send(JSON.stringify({ type: "file-ack", index: completedIndex, transferId: receiveTransferId }));
@@ -493,10 +529,18 @@ export function useRoomSession({
               sendReceiverError(error instanceof Error ? error.message : "Disk write failed.");
               const failedWriter = receiveWriterRef.current;
               const failedHandle = receiveFileHandleRef.current;
+              const failedRoot = receiveOpfsRootRef.current;
+              const failedName = receiveTempNameRef.current;
               receiveWriterRef.current = null;
               receiveFileHandleRef.current = null;
+              receiveOpfsRootRef.current = null;
+              receiveTempNameRef.current = null;
               if (failedWriter?.abort) void failedWriter.abort().catch(() => { /* best effort */ });
-              if (failedHandle?.remove) void failedHandle.remove().catch(() => { /* best effort */ });
+              if (failedRoot && failedName && failedRoot.removeEntry) {
+                void failedRoot.removeEntry(failedName).catch(() => { /* best effort */ });
+              } else if (failedHandle?.remove) {
+                void failedHandle.remove().catch(() => { /* best effort */ });
+              }
               setErrorTitle("Could not save received file");
               setErrorDetail(error instanceof Error ? error.message : "Disk write failed.");
               setStatusLine("The file could not be written to device storage.");
@@ -629,6 +673,7 @@ export function useRoomSession({
             setStatusLine("Receiving directly into disk-backed browser storage…");
             ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "opfs" }));
           } catch (error) {
+            if (transferCancelledRef.current) return;
             const storage = navigator.storage as StorageManager & { getDirectory?: () => Promise<OpfsDirectoryHandleLike> };
             if (typeof storage.getDirectory !== "function") {
               if (receiveMeta[0].size > MAX_MEMORY_FALLBACK) {
@@ -892,7 +937,16 @@ export function useRoomSession({
         }, 120_000);
         pendingReceiverReadyRef.current = { transferId, resolve, reject, timer };
       });
-      ch.send(JSON.stringify({ type: "manifest", transferId, files: selected.map((f) => ({ name: f.name, size: f.size })) }));
+      try {
+        ch.send(JSON.stringify({ type: "manifest", transferId, files: selected.map((f) => ({ name: f.name, size: f.size })) }));
+      } catch (error) {
+        const pending = pendingReceiverReadyRef.current;
+        if (pending?.transferId === transferId) {
+          clearTimeout(pending.timer);
+          pendingReceiverReadyRef.current = null;
+        }
+        throw error;
+      }
       await receiverReady;
       if (transferCancelledRef.current) return;
       t0 = performance.now();

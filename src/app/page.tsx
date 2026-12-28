@@ -1,7 +1,6 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { RoomPanel } from "@/components/RoomPanel";
@@ -12,6 +11,7 @@ import BlurText from "@/components/BlurText";
 import StrokeText from "@/components/StrokeText";
 import { TurnstileWidget, hasTurnstileSiteKey } from "@/components/TurnstileWidget";
 import { motion, AnimatePresence } from "motion/react";
+import { ROOM_CODE_PATTERN } from "@/lib/types";
 
 function markSiteUnlocked() {
   try {
@@ -25,23 +25,25 @@ function markSiteUnlocked() {
 }
 
 function HomeContent() {
-  const searchParams = useSearchParams();
-  const initialRoom = searchParams.get("room");
   const [joinOpen, setJoinOpen] = useState(false);
-  const [joinRequest, setJoinRequest] = useState<{ code: string; nonce: number } | null>(
-    initialRoom && /^[A-Za-z0-9]{6}$/.test(initialRoom)
-      ? { code: initialRoom.toUpperCase(), nonce: 1 }
-      : null
-  );
-  const [sessionActive, setSessionActive] = useState(
-    !!(initialRoom && /^[A-Za-z0-9]{6}$/.test(initialRoom))
-  );
+  const [joinRequest, setJoinRequest] = useState<{ code: string; nonce: number } | null>(null);
+  const [sessionActive, setSessionActive] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [siteReady, setSiteReady] = useState(false);
   const [turnstileKey, setTurnstileKey] = useState(0);
   const unlockedRef = useRef(false);
+
+  // Invitation codes live in the URL fragment, not in HTTP requests or referrers.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const code = (params.get("room") || "").toUpperCase();
+    if (ROOM_CODE_PATTERN.test(code)) {
+      setJoinRequest({ code, nonce: Date.now() });
+      setSessionActive(true);
+    }
+  }, []);
 
   // Same-tab session: skip gate if already verified
   useEffect(() => {
@@ -90,6 +92,7 @@ function HomeContent() {
     setPendingFiles(null);
     setJoinRequest(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }
 
   // ── Entry: pigeon + visible Turnstile ─────────────────────────────────
@@ -288,12 +291,12 @@ function HomeContent() {
                   {
                     n: "01",
                     title: "Create a room",
-                    body: "Select files. Pigeon generates a 6-character code and a one-time link.",
+                    body: "Select files. Pigeon creates a private room and a one-time invitation.",
                   },
                   {
                     n: "02",
                     title: "Share the code",
-                    body: "The recipient opens the link or types the code. Devices negotiate a direct connection.",
+                    body: "The recipient opens the invitation or enters the 12-character code. Devices connect directly.",
                   },
                   {
                     n: "03",
@@ -332,9 +335,5 @@ function HomeContent() {
 }
 
 export default function Home() {
-  return (
-    <Suspense fallback={<div className="min-h-dvh" />}>
-      <HomeContent />
-    </Suspense>
-  );
+  return <HomeContent />;
 }

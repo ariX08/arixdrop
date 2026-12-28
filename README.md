@@ -1,132 +1,111 @@
-[![Architecture diagram of arix08/arixdrop](https://gitdiagram.com/arix08/arixdrop/diagram.png)](https://gitdiagram.com/arix08/arixdrop?utm_source=readme&utm_medium=picture)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # AriXDrop
 
-Fast peer-to-peer file transfer. No upload, no account, no permanent storage..
-
-Files move directly between devices over an encrypted WebRTC DataChannel. A lightweight Cloudflare Worker handles only the signaling needed to establish the connection.
+Peer-to-peer file transfer between browsers. The Cloudflare Worker creates and protects short-lived rooms, then relays only WebRTC connection metadata. File contents travel directly between the two devices over an encrypted WebRTC DataChannel; the Worker does not receive or store the files.
 
 ## Stack
 
-| Layer        | Technology                          | Hosting          |
-|--------------|-------------------------------------|------------------|
-| Frontend     | Next.js 15 + React 19 + Tailwind 3  | Vercel (free)    |
-| Signaling    | Cloudflare Workers (WebSocket)      | CF free tier     |
-| Transfer     | WebRTC DataChannel                  | Browser ↔ Browser|
+| Layer | Technology | Role |
+|---|---|---|
+| Frontend | Next.js + React | Room UI and file selection |
+| Room/signalling service | Cloudflare Worker + SQLite-backed Durable Objects | Room creation, invitations, expiry, rate limits and WebRTC signalling |
+| File transfer | WebRTC DataChannel | Browser-to-browser file data |
+| Receiver storage | Origin Private File System (OPFS), where supported | Disk-backed receiving for large files |
 
-## Quick start
+## Local development
+
+1. Copy `.env.example` to `.env.local`.
+2. Set a valid Turnstile **test site key** in `NEXT_PUBLIC_TURNSTILE_SITE_KEY`.
+3. Create `worker/.dev.vars` with:
+   - `APP_ORIGINS=http://localhost:3000`
+   - `TURNSTILE_SECRET_KEY=<your matching Turnstile test secret>`
+4. Run the Worker and frontend in separate terminals:
 
 ```bash
-# 1. Install
 npm install
-
-# 2. Run the Next.js app
-npm run dev
-# → http://localhost:3000
-
-# 3. (Optional) Run the signaling worker locally
 npm run worker:dev
-# → ws://localhost:8787
+npm run dev
 ```
 
-Set the signaling endpoint for the frontend:
+The Worker listens locally on `http://localhost:8787` and the frontend on `http://localhost:3000`. The Worker verifies Turnstile server-side. It deliberately fails closed when the origin or secret is not configured.
+
+## Production deployment
+
+The frontend and Worker are separate deployments. Deploy the Worker first, configure its allowlist and secret, then connect Vercel to it.
+
+### 1. Configure the Cloudflare Worker
+
+The checked-in `worker/wrangler.toml` declares two SQLite-backed Durable Object classes. `keep_vars = true` preserves the dashboard-managed `APP_ORIGINS` setting across Wrangler deployments:
+
+- `RoomDO`: one durable object per room. It stores the sender credential hash and expiry, authenticates both peers, caps signalling messages, and closes the room at its server-owned expiry.
+- `RateLimiterDO`: applies per-IP room-creation and join-attempt limits.
+
+Deploy from the repository root:
 
 ```bash
-# .env.local
-NEXT_PUBLIC_SIGNALING_URL=ws://localhost:8787
-```
-
-## Project structure
-
-```
-src/
-  app/           # Next.js App Router (layout, page, globals)
-  components/    # Header, RoomPanel, JoinModal
-  lib/           # types, webrtc helpers
-worker/
-  src/index.ts   # Cloudflare Worker signaling server
-  wrangler.toml
-```
-
-## Room flow
-
-1. Sender selects files → temporary room + 4-character code is created.
-2. Recipient opens the link or enters the code.
-3. Both peers connect to the signaling Worker over WebSocket.
-4. Offer / answer / ICE candidates are relayed; a direct P2P DataChannel is established.
-5. Files are chunked and sent over the DataChannel. Progress is shown live.
-6. Room expires (15 min) or is cleaned up when both peers leave.
-
-## Deploy (important)
-
-This project has **two** parts. Do **not** run `wrangler deploy` as the main site deploy command.
-
-### 1. Frontend → Vercel
-
-1. Go to [vercel.com](https://vercel.com) → Sign in with GitHub
-2. **Add New Project** → import `ariX08/arixdrop`
-3. Framework: **Next.js** (auto-detected)
-4. Build command: `npm run build` (default)
-5. **Leave Deploy Command empty** — do not set `wrangler deploy`
-6. Click **Deploy**
-
-You get a URL like `https://arixdrop.vercel.app`.
-
-### 2. Signaling → Cloudflare Workers (separate)
-
-From your computer:
-
-```bash
-npm install
 npm run worker:deploy
-# or: npx wrangler deploy --config worker/wrangler.toml
 ```
 
-First time: `npx wrangler login` (opens browser).
+Set these Worker settings in Cloudflare:
 
-You get a URL like:
-`https://arixdrop-signaling.<subdomain>.workers.dev`
+| Setting | Value |
+|---|---|
+| `APP_ORIGINS` | Exact frontend origins, comma-separated. Example: `https://your-production-domain.example` |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, stored as a Worker secret |
 
-WebSocket path:
-`wss://arixdrop-signaling.<subdomain>.workers.dev/ws`
+Add each allowed Vercel Preview origin explicitly when you need preview deployments. Do not use `*`, a path, or a broad wildcard. The Worker rejects requests with no Origin or an origin that is not in this list.
 
-### 3. Connect them
+Store the Turnstile secret with Wrangler (interactive prompt):
 
-In Vercel → Project → **Settings → Environment Variables**:
+```bash
+npx wrangler secret put TURNSTILE_SECRET_KEY --config worker/wrangler.toml
+```
 
-| Name | Value |
-|------|--------|
-| `NEXT_PUBLIC_SIGNALING_URL` | `wss://arixdrop-signaling.<subdomain>.workers.dev/ws` |
+Do not put `TURNSTILE_SECRET_KEY` in Vercel, `.env.local`, `wrangler.toml`, or any `NEXT_PUBLIC_*` variable. Turnstile must be verified by the Worker; a browser-side success callback alone is not an authorization check.
 
-Redeploy the Vercel project after adding the variable.
+### 2. Configure Vercel
 
-### If you used Cloudflare Pages by mistake
+In Vercel → Project → Settings → Environment Variables, set:
 
-Your log showed Next.js **built successfully**, then failed on `npx wrangler deploy` because that command expects a Worker entry file in the root. For the website:
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_SIGNALING_URL` | `wss://<your-worker-subdomain>.workers.dev/ws` |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Your public Turnstile site key |
 
-- Use **Vercel** for the Next.js app, **or**
-- On Cloudflare Pages: set **Build command** to `npm run build` and **clear/remove** any Deploy command that runs `wrangler deploy`
+The hostname used by the Turnstile widget must be enabled in that Turnstile site configuration. The Worker also checks the Siteverify result's hostname and `create_room` action.
 
-Deploy the Worker separately with `npm run worker:deploy` from your machine.
+Redeploy the frontend after changing environment variables.
+
+### 3. Allowed origins
+
+Set `APP_ORIGINS` to exact origins, for example:
+
+```text
+https://your-production-domain.example,https://your-authorized-preview.example
+```
+
+An origin is a scheme + hostname + optional port. Do not include a path. Include only domains that you control. For local development, use `http://localhost:3000` in `worker/.dev.vars`, not in the production Worker configuration.
+
+**Important:** Origin checks and CORS constrain browser-based cross-origin access; they do not authenticate command-line or native clients, because non-browser clients can forge an Origin header. The actual room authorization is the unguessable invitation capability plus the sender-only token, backed by server-side Turnstile verification and rate limits.
+
+## Room and invitation security
+
+1. The sender requests a room. The Worker verifies Turnstile and applies a creation rate limit.
+2. The Worker generates a cryptographically random 12-character invitation and a separate sender-only secret.
+3. The room is reserved in its Durable Object. A join request for an unknown code returns not found; it never creates a room.
+4. The receiver joins with the invitation code. The sender joins with its private sender token.
+5. Both peers receive the same absolute expiry timestamp from the Worker. Their countdowns are calculated against that timestamp rather than starting independent 15-minute timers.
+6. The Worker relays only authenticated offer/answer/ICE messages. File bytes stay on the WebRTC DataChannel.
+7. The Durable Object alarm closes the room at expiry. When the sender disconnects or resets the session, the Worker revokes the room immediately. A recipient can reconnect while the sender remains present. Reconnecting does not extend the room lifetime.
+
+Invitations are placed in the URL fragment (`/#room=...`) so the code is not sent as part of the page's HTTP request or normal referrer.
+
+## Deployment notes
+
+- The Worker and Vercel frontend must use the same intended production/preview origin allowlist.
+- A missing `APP_ORIGINS` or `TURNSTILE_SECRET_KEY` is a configuration failure, not an open development mode.
+- Preview deployments are not automatically trusted; add the exact preview origin you intend to use.
+- The Worker handles signalling only. Do not add file-upload endpoints to this service.
 
 ## License
 
 MIT
-<!-- . -->

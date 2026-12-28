@@ -47,20 +47,13 @@ export function createDataChannel(
   const channel = pc.createDataChannel(label, { ordered: true });
   channel.binaryType = "arraybuffer";
   try {
-    channel.bufferedAmountLowThreshold = 2 * 1024 * 1024;
+    // Resume before the queue empties. Keep this below BUFFER_HIGH so the
+    // sender can refill the queue without periodic polling.
+    channel.bufferedAmountLowThreshold = BUFFER_LOW;
   } catch {
     /* */
   }
   return channel;
-}
-
-export function generateRoomCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
 }
 
 export function formatBytes(n: number): string {
@@ -71,4 +64,8 @@ export function formatBytes(n: number): string {
 }
 
 export const CHUNK_SIZE = 256 * 1024;
-export const BUFFER_HIGH = 8 * 1024 * 1024;
+
+// Keep enough data queued to cover typical LAN/WAN bandwidth-delay products,
+// while reserving headroom below browser DataChannel buffering limits.
+export const BUFFER_HIGH = 12 * 1024 * 1024;
+export const BUFFER_LOW = 8 * 1024 * 1024;

@@ -1,0 +1,2 @@
+APP_ORIGINS=http://localhost:3000
+TURNSTILE_SECRET_KEY=replace-with-your-local-turnstile-test-secret

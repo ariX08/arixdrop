@@ -72,7 +72,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
           <motion.div key="verify" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8">
             <div className="flex items-center justify-between mb-5">
               <span className="text-sm font-medium text-[var(--ink)]">Ready to create room</span>
-              <button type="button" onClick={s.reset} className="text-xs text-[var(--muted)] hover:text-[var(--ink)]">Cancel</button>
+              <button type="button" onClick={s.reset} className="text-xs text-[var(--muted)] transition-colors hover:text-red-600 dark:hover:text-red-400">Cancel</button>
             </div>
             {s.pendingNames.length > 0 && (
               <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--accent-soft)] p-3">
@@ -84,9 +84,10 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
                 </ul>
               </div>
             )}
-            <p className="text-sm text-[var(--muted)] mb-3 text-center">Verify you&apos;re human to create the room</p>
+            <p className="text-sm text-[var(--muted)] mb-3 text-center">Quick security check before creating your room</p>
             <TurnstileWidget
               size="normal"
+              action="create_room"
               onSuccess={(token) => s.setTurnstileToken(token)}
               onError={() => s.setTurnstileToken(null)}
               onExpire={() => s.setTurnstileToken(null)}
@@ -99,11 +100,11 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
           </motion.div>
         )}
 
-        {!s.awaitingVerify && (s.state === "creating" || s.state === "connecting" || s.zipping) && (
+        {!s.awaitingVerify && (s.state === "creating" || s.state === "connecting") && (
           <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8">
             <div className="flex items-center justify-between mb-6">
               <span className="text-sm font-medium text-[var(--muted)]">
-                {s.zipping ? "Zipping files…" : s.state === "connecting" ? "Joining room…" : "Creating room…"}
+                {s.state === "connecting" ? "Joining room…" : "Creating room…"}
               </span>
               <span className="inline-block w-4 h-4 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
             </div>
@@ -149,7 +150,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
                     {s.canSend ? "Send files" : "Waiting for connection…"}
                   </SpecularButton>
                 )}
-                <button type="button" onClick={s.reset} className="w-full mt-3 h-10 rounded-xl text-sm text-[var(--muted)] hover:text-[var(--ink)] transition">Cancel</button>
+                <button type="button" onClick={s.reset} className="w-full mt-3 h-10 rounded-xl text-sm text-[var(--muted)] transition-colors hover:text-red-600 dark:hover:text-red-400">Cancel</button>
               </div>
 
               {desktopDevice && s.role === "sender" && s.roomLink && (
@@ -207,6 +208,11 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
               <span>{formatBytes(transferred)} transferred</span>
               <span>{formatBytes(totalBytes || 0)} total</span>
             </div>
+            {s.role === "receiver" && s.memoryFallback && (
+              <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-[var(--ink)]">
+                This browser can’t save a file this large. Open the room on a newer browser to receive it.
+              </p>
+            )}
 
             {s.files.length > 1 && (
               <p className="mt-3 text-center text-xs text-[var(--muted)]">
@@ -225,7 +231,11 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
               </div>
             )}
 
-            <button type="button" onClick={s.cancelTransfer} className="mt-5 w-full h-10 rounded-xl border border-[var(--border-strong)] text-sm font-medium text-[var(--ink)] hover:bg-[var(--bg-soft)] transition">
+            <button
+              type="button"
+              onClick={s.cancelTransfer}
+              className="mt-5 w-full h-10 rounded-xl border border-[var(--border-strong)] text-sm font-medium text-[var(--muted)] transition-colors hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:text-red-400"
+            >
               Cancel transfer
             </button>
           </motion.div>

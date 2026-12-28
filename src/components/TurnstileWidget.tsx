@@ -12,6 +12,7 @@ interface Props {
   /** invisible = runs on load with no UI (site entry). normal / flexible = visible. */
   size?: "normal" | "compact" | "invisible" | "flexible";
   className?: string;
+  action?: string;
 }
 
 export function TurnstileWidget({
@@ -20,6 +21,7 @@ export function TurnstileWidget({
   onExpire,
   size = "normal",
   className = "",
+  action,
 }: Props) {
   const ref = useRef(null);
 
@@ -27,7 +29,7 @@ export function TurnstileWidget({
     if (size === "invisible") return null;
     return (
       <p className="text-xs text-[var(--muted)] text-center py-2">
-        Add NEXT_PUBLIC_TURNSTILE_SITE_KEY in Vercel to enable bot protection.
+        The security check is temporarily unavailable. Please try again later.
       </p>
     );
   }
@@ -49,6 +51,7 @@ export function TurnstileWidget({
         siteKey={SITE_KEY}
         options={{
           size,
+          action,
           theme: "auto",
           retry: "auto",
           refreshExpired: "auto",

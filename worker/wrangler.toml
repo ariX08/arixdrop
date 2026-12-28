@@ -1,6 +1,26 @@
 name = "arixdrop-signaling"
 main = "src/index.ts"
-compatibility_date = "2024-11-01"
+compatibility_date = "2026-12-28"
+keep_vars = true
 
-# Free tier: no Durable Objects required for the simple in-memory demo.
-# For production multi-isolate rooms, add a Durable Object binding.
+# APP_ORIGINS is an exact, comma-separated allowlist of frontend origins.
+# Set it in the Cloudflare dashboard for each environment. An empty value
+# denies every public request.
+#
+# TURNSTILE_SECRET_KEY must be stored as a Worker secret, not in plaintext vars.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiterDO"
+
+# Declarative exports provision SQLite-backed Durable Object classes.
+[exports.RoomDO]
+type = "durable-object"
+storage = "sqlite"
+
+[exports.RateLimiterDO]
+type = "durable-object"
+storage = "sqlite"

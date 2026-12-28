@@ -99,11 +99,11 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
           </motion.div>
         )}
 
-        {!s.awaitingVerify && (s.state === "creating" || s.state === "connecting" || s.zipping) && (
+        {!s.awaitingVerify && (s.state === "creating" || s.state === "connecting") && (
           <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-6 sm:p-8">
             <div className="flex items-center justify-between mb-6">
               <span className="text-sm font-medium text-[var(--muted)]">
-                {s.zipping ? "Zipping files…" : s.state === "connecting" ? "Joining room…" : "Creating room…"}
+                {s.state === "connecting" ? "Joining room…" : "Creating room…"}
               </span>
               <span className="inline-block w-4 h-4 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
             </div>
@@ -207,6 +207,16 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
               <span>{formatBytes(transferred)} transferred</span>
               <span>{formatBytes(totalBytes || 0)} total</span>
             </div>
+            {s.role === "receiver" && s.receivingToDisk && (
+              <p className="mt-3 text-center text-xs text-[var(--muted)]">
+                Streaming to disk-backed browser storage. File data is not accumulated in page memory.
+              </p>
+            )}
+            {s.role === "receiver" && s.memoryFallback && (
+              <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-[var(--ink)]">
+                This browser cannot stream to disk storage. The compatibility download may use memory proportional to the file size.
+              </p>
+            )}
 
             {s.files.length > 1 && (
               <p className="mt-3 text-center text-xs text-[var(--muted)]">

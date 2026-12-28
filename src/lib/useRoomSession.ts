@@ -10,7 +10,25 @@ import {
   generateRoomCode,
 } from "@/lib/webrtc";
 import { SignalingClient } from "@/lib/signaling";
-import { prepareFilesForTransfer } from "@/lib/zip";
+
+interface WritableFileStreamLike {
+  write(data: ArrayBuffer): Promise<void>;
+  close(): Promise<void>;
+  abort?: () => Promise<void>;
+}
+
+interface OpfsFileHandleLike {
+  createWritable(): Promise<WritableFileStreamLike>;
+  getFile(): Promise<File>;
+  remove?: () => Promise<void>;
+}
+
+interface OpfsDirectoryHandleLike {
+  getFileHandle(name: string, options: { create: true }): Promise<OpfsFileHandleLike>;
+}
+
+const RECEIVE_PAUSE_AT = 8 * 1024 * 1024;
+const RECEIVE_RESUME_AT = 2 * 1024 * 1024;
 
 function waitForBufferSpace(channel: RTCDataChannel): Promise<void> {
   return new Promise((resolve) => {
@@ -29,15 +47,11 @@ function waitForBufferSpace(channel: RTCDataChannel): Promise<void> {
     channel.addEventListener("bufferedamountlow", finish);
     channel.addEventListener("close", finish);
 
-    // Re-check after subscribing to avoid missing an event between the
-    // bufferedAmount check and listener registration.
     if (channel.readyState !== "open" || channel.bufferedAmount <= BUFFER_HIGH) {
       finish();
       return;
     }
 
-    // A slow fallback also makes cancellation and unusual browser behavior
-    // responsive without throttling normal transfers.
     fallbackTimer = setTimeout(finish, 250);
   });
 }
@@ -74,7 +88,8 @@ export function useRoomSession({
   const [channelReady, setChannelReady] = useState(false);
   const [sending, setSending] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [zipping, setZipping] = useState(false);
+  const [receivingToDisk, setReceivingToDisk] = useState(false);
+  const [memoryFallback, setMemoryFallback] = useState(false);
   const [awaitingVerify, setAwaitingVerify] = useState(!!(initialFiles && initialFiles.length > 0));
 
   const selectedFilesRef = useRef<File[]>(initialFiles ?? []);
@@ -94,6 +109,21 @@ export function useRoomSession({
   const transferCancelledRef = useRef(false);
   const activeTransferIdRef = useRef("");
   const pendingFileAckRef = useRef<{ index: number; resolve: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const pendingReceiverReadyRef = useRef<{
+    transferId: string;
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const receiveWriterRef = useRef<WritableFileStreamLike | null>(null);
+  const receiveFileHandleRef = useRef<OpfsFileHandleLike | null>(null);
+  const receiveWriteChainRef = useRef<Promise<void>>(Promise.resolve());
+  const receiveQueuedBytesRef = useRef(0);
+  const receivePausedRef = useRef(false);
+  const receiveWriteFailedRef = useRef(false);
+  const receiverPausedRef = useRef(false);
+  const receiverResumeWaitersRef = useRef<Array<() => void>>([]);
+  const receiveModeRef = useRef<"opfs" | "memory" | null>(null);
 
   useEffect(() => {
     if (initialFiles?.length && !startedFromFiles.current) {
@@ -141,6 +171,86 @@ export function useRoomSession({
     pending.resolve();
   }
 
+  function resolvePendingReceiverReady(error?: Error) {
+    const pending = pendingReceiverReadyRef.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingReceiverReadyRef.current = null;
+    if (error) pending.reject(error);
+    else pending.resolve();
+  }
+
+  function wakeSenderFromReceiverPause() {
+    receiverPausedRef.current = false;
+    const waiters = receiverResumeWaitersRef.current.splice(0);
+    waiters.forEach((resolve) => resolve());
+  }
+
+  function waitForReceiverResume(): Promise<void> {
+    return new Promise((resolve) => {
+      receiverResumeWaitersRef.current.push(resolve);
+    });
+  }
+
+  async function openReceiverFile(transferId: string, index: number, size: number) {
+    const storage = navigator.storage as StorageManager & {
+      getDirectory?: () => Promise<OpfsDirectoryHandleLike>;
+    };
+    if (typeof storage.getDirectory !== "function") {
+      throw new Error("Disk-backed receiving is not supported by this browser.");
+    }
+
+    const estimate = await navigator.storage.estimate().catch(() => null);
+    if (estimate?.quota !== undefined && estimate?.usage !== undefined) {
+      const available = Math.max(0, estimate.quota - estimate.usage);
+      if (size > available) {
+        throw new Error("There is not enough browser storage available for this file.");
+      }
+    }
+
+    const root = await storage.getDirectory();
+    const safeTransferId = transferId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+    const internalName = `arixdrop-${safeTransferId}-${index}.part`;
+    const handle = await root.getFileHandle(internalName, { create: true });
+    const writer = await handle.createWritable();
+
+    receiveFileHandleRef.current = handle;
+    receiveWriterRef.current = writer;
+    receiveWriteChainRef.current = Promise.resolve();
+    receiveQueuedBytesRef.current = 0;
+    receivePausedRef.current = false;
+    receiveWriteFailedRef.current = false;
+  }
+
+  function cleanupReceiveStorage() {
+    const writer = receiveWriterRef.current;
+    const handle = receiveFileHandleRef.current;
+    receiveWriterRef.current = null;
+    receiveFileHandleRef.current = null;
+    receiveQueuedBytesRef.current = 0;
+    receivePausedRef.current = false;
+
+    void (async () => {
+      try { await receiveWriteChainRef.current; } catch { /* */ }
+      try { await writer?.abort?.(); } catch { /* */ }
+      try { await handle?.remove?.(); } catch { /* */ }
+    })();
+  }
+
+  function failReceive(ch: RTCDataChannel, transferId: string, error: unknown) {
+    const message = error instanceof Error ? error.message : "Could not write the received file to storage.";
+    transferCancelledRef.current = true;
+    receiveWriteFailedRef.current = true;
+    try {
+      ch.send(JSON.stringify({ type: "receiver-error", transferId, message }));
+    } catch { /* */ }
+    cleanupReceiveStorage();
+    setErrorTitle("Could not save received file");
+    setErrorDetail(message);
+    setStatusLine(message);
+    setState("error");
+  }
+
   useEffect(
     () => () => {
       transferCancelledRef.current = true;
@@ -150,6 +260,9 @@ export function useRoomSession({
         pendingFileAckRef.current = null;
         pending.resolve();
       }
+      resolvePendingReceiverReady(new Error("Transfer session ended."));
+      wakeSenderFromReceiverPause();
+      cleanupReceiveStorage();
       clearTimers();
       disconnectSignaling();
       teardownRtc();
@@ -250,7 +363,12 @@ export function useRoomSession({
           : "Connected — waiting for files…"
       );
     };
-    ch.onclose = () => setChannelReady(false);
+    ch.onclose = () => {
+      setChannelReady(false);
+      wakeSenderFromReceiverPause();
+      resolvePendingReceiverReady(new Error("The peer disconnected before receiving could start."));
+      resolvePendingFileAck();
+    };
     ch.onerror = () => {
       setStatusLine("Data channel error");
     };
@@ -263,13 +381,125 @@ export function useRoomSession({
     let recvT0 = 0;
     let receiveTransferId = "";
 
+    const sendReceiverError = (message: string) => {
+      try {
+        ch.send(JSON.stringify({ type: "receiver-error", transferId: receiveTransferId, message }));
+      } catch { /* */ }
+    };
+
+    const finishReceivedFile = async () => {
+      const meta = receiveMeta[current];
+      if (!meta) return;
+
+      try {
+        if (receiveModeRef.current === "opfs") {
+          await receiveWriteChainRef.current;
+          const writer = receiveWriterRef.current;
+          const handle = receiveFileHandleRef.current;
+          if (!writer || !handle) throw new Error("The temporary file could not be finalized.");
+          await writer.close();
+          receiveWriterRef.current = null;
+
+          const savedFile = await handle.getFile();
+          const url = URL.createObjectURL(savedFile);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = meta.name;
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+
+          // Keep the OPFS file alive while the browser starts its download.
+          setTimeout(() => {
+            URL.revokeObjectURL(url);
+            void handle.remove?.().catch(() => { /* best effort */ });
+          }, 10 * 60 * 1000);
+          receiveFileHandleRef.current = null;
+        } else {
+          const blob = new Blob(chunks, { type: "application/octet-stream" });
+          chunks = [];
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = meta.name;
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        }
+
+        received = 0;
+        setFiles((prev) =>
+          prev.map((f, i) => (i === current ? { ...f, progress: 1, status: "done" } : f))
+        );
+
+        const completedIndex = current;
+        current += 1;
+
+        if (current < receiveMeta.length && receiveModeRef.current === "opfs") {
+          await openReceiverFile(receiveTransferId, current, receiveMeta[current].size);
+        }
+
+        ch.send(JSON.stringify({ type: "file-ack", index: completedIndex, transferId: receiveTransferId }));
+
+        if (current >= receiveMeta.length) {
+          setOverall(1);
+          setState("complete");
+          setStatusLine("Files saved. Your browser downloads are ready.");
+          receiveModeRef.current = null;
+        }
+      } catch (error) {
+        failReceive(ch, receiveTransferId, error);
+      }
+    };
+
     ch.onmessage = (ev) => {
       if (typeof ev.data !== "string") {
-        if (who !== "receiver" || transferCancelledRef.current) return;
+        if (who !== "receiver" || transferCancelledRef.current || receiveWriteFailedRef.current) return;
         const raw = ev.data as ArrayBuffer;
         const meta = receiveMeta[current];
         if (!meta) return;
-        chunks.push(raw);
+
+        if (receiveModeRef.current === "opfs") {
+          receiveQueuedBytesRef.current += raw.byteLength;
+          if (receiveQueuedBytesRef.current >= RECEIVE_PAUSE_AT && !receivePausedRef.current) {
+            receivePausedRef.current = true;
+            try {
+              ch.send(JSON.stringify({ type: "receiver-pause", transferId: receiveTransferId }));
+            } catch { /* The connection error path handles a closed channel. */ }
+          }
+
+          receiveWriteChainRef.current = receiveWriteChainRef.current.then(async () => {
+            const writer = receiveWriterRef.current;
+            if (!writer) throw new Error("The disk writer is no longer available.");
+            await writer.write(raw);
+            receiveQueuedBytesRef.current = Math.max(0, receiveQueuedBytesRef.current - raw.byteLength);
+            if (receivePausedRef.current && receiveQueuedBytesRef.current <= RECEIVE_RESUME_AT) {
+              receivePausedRef.current = false;
+              try {
+                ch.send(JSON.stringify({ type: "receiver-resume", transferId: receiveTransferId }));
+              } catch { /* The connection error path handles a closed channel. */ }
+            }
+          }).catch((error) => {
+            if (!receiveWriteFailedRef.current) {
+              receiveWriteFailedRef.current = true;
+              sendReceiverError(error instanceof Error ? error.message : "Disk write failed.");
+              cleanupReceiveStorage();
+              setErrorTitle("Could not save received file");
+              setErrorDetail(error instanceof Error ? error.message : "Disk write failed.");
+              setStatusLine("The file could not be written to device storage.");
+              setState("error");
+              transferCancelledRef.current = true;
+            }
+          });
+        } else {
+          // Compatibility fallback only for browsers without OPFS.
+          // This path retains the original in-memory behavior.
+          chunks.push(raw);
+        }
+
         received += raw.byteLength;
         const total = meta.size || 1;
         const p = Math.min(1, received / total);
@@ -304,13 +534,19 @@ export function useRoomSession({
         if (msg.transferId && activeTransferIdRef.current && msg.transferId !== activeTransferIdRef.current) return;
         transferCancelledRef.current = true;
         resolvePendingFileAck();
+        resolvePendingReceiverReady();
+        wakeSenderFromReceiverPause();
+        cleanupReceiveStorage();
         receiveMeta = [];
         current = 0;
         received = 0;
         chunks = [];
         receiveTransferId = "";
+        receiveModeRef.current = null;
         activeTransferIdRef.current = "";
         setSending(false);
+        setReceivingToDisk(false);
+        setMemoryFallback(false);
         setFiles([]);
         setOverall(0);
         setSpeed("—");
@@ -320,7 +556,22 @@ export function useRoomSession({
       }
 
       if (who === "sender") {
-        if (msg.type === "file-ack" && msg.transferId === activeTransferIdRef.current && pendingFileAckRef.current?.index === msg.index) {
+        if (msg.type === "receiver-ready" && msg.transferId === activeTransferIdRef.current) {
+          resolvePendingReceiverReady();
+        } else if (msg.type === "receiver-pause" && msg.transferId === activeTransferIdRef.current) {
+          receiverPausedRef.current = true;
+        } else if (msg.type === "receiver-resume" && msg.transferId === activeTransferIdRef.current) {
+          wakeSenderFromReceiverPause();
+        } else if (msg.type === "receiver-error" && msg.transferId === activeTransferIdRef.current) {
+          transferCancelledRef.current = true;
+          const error = new Error(typeof msg.message === "string" ? msg.message : "The receiving device could not save the file.");
+          resolvePendingReceiverReady(error);
+          resolvePendingFileAck();
+          wakeSenderFromReceiverPause();
+          setErrorTitle("Receiver could not save file");
+          setErrorDetail(error.message);
+          setState("error");
+        } else if (msg.type === "file-ack" && msg.transferId === activeTransferIdRef.current && pendingFileAckRef.current?.index === msg.index) {
           resolvePendingFileAck();
         }
         return;
@@ -334,9 +585,14 @@ export function useRoomSession({
         current = 0;
         received = 0;
         chunks = [];
+        receiveModeRef.current = null;
+        receiveWriteFailedRef.current = false;
         lastUi = 0;
         recvT0 = performance.now();
         setState("transfer");
+        setReceivingToDisk(false);
+        setMemoryFallback(false);
+        setStatusLine("Preparing disk-backed storage…");
         setFiles(
           receiveMeta.map((f: { name: string; size: number }) => ({
             name: f.name,
@@ -347,33 +603,35 @@ export function useRoomSession({
         );
         setOverall(0);
         setSpeed("—");
+
+        if (receiveMeta.length === 0) {
+          failReceive(ch, receiveTransferId, new Error("The sender did not provide any files."));
+          return;
+        }
+
+        void (async () => {
+          try {
+            await openReceiverFile(receiveTransferId, 0, receiveMeta[0].size);
+            receiveModeRef.current = "opfs";
+            setReceivingToDisk(true);
+            setStatusLine("Receiving directly into disk-backed browser storage…");
+            ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "opfs" }));
+          } catch (error) {
+            const storage = navigator.storage as StorageManager & { getDirectory?: () => Promise<OpfsDirectoryHandleLike> };
+            if (typeof storage.getDirectory !== "function") {
+              receiveModeRef.current = "memory";
+              setMemoryFallback(true);
+              setStatusLine("Disk streaming is unavailable in this browser. Using memory fallback.");
+              try {
+                ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "memory" }));
+              } catch { /* */ }
+            } else {
+              failReceive(ch, receiveTransferId, error);
+            }
+          }
+        })();
       } else if (msg.type === "file-done" && (!msg.transferId || msg.transferId === receiveTransferId)) {
-        const name = receiveMeta[current]?.name || "file";
-        const blob = new Blob(chunks, { type: "application/octet-stream" });
-        chunks = [];
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = name;
-        a.rel = "noopener";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        try {
-          ch.send(JSON.stringify({ type: "file-ack", index: current, transferId: receiveTransferId }));
-        } catch {
-          /* The sender will surface an acknowledgement timeout. */
-        }
-        received = 0;
-        setFiles((prev) =>
-          prev.map((f, i) => (i === current ? { ...f, progress: 1, status: "done" } : f))
-        );
-        current += 1;
-        if (current >= receiveMeta.length) {
-          setOverall(1);
-          setState("complete");
-        }
+        void finishReceivedFile();
       }
     };
   }
@@ -554,22 +812,7 @@ export function useRoomSession({
     const selected = selectedFilesRef.current;
     if (!selected.length) return;
     setAwaitingVerify(false);
-    let filesToSend = selected;
-    if (selected.length > 1) {
-      setZipping(true);
-      setStatusLine(`Zipping ${selected.length} files…`);
-      try {
-        filesToSend = await prepareFilesForTransfer(selected);
-        setPendingNames([filesToSend[0].name]);
-      } catch {
-        setErrorTitle("Zip failed");
-        setErrorDetail("Could not create zip archive. Try sending fewer files.");
-        setState("error");
-        setZipping(false);
-        return;
-      }
-      setZipping(false);
-    }
+    setPendingNames(selected.map((file) => file.name));
     selectedFilesRef.current = filesToSend;
     setRole("sender");
     roleRef.current = "sender";
@@ -623,7 +866,18 @@ export function useRoomSession({
     let lastUi = 0;
 
     try {
+      const receiverReady = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (pendingReceiverReadyRef.current?.transferId === transferId) {
+            pendingReceiverReadyRef.current = null;
+          }
+          reject(new Error("The receiving device did not prepare storage in time."));
+        }, 120_000);
+        pendingReceiverReadyRef.current = { transferId, resolve, reject, timer };
+      });
       ch.send(JSON.stringify({ type: "manifest", transferId, files: selected.map((f) => ({ name: f.name, size: f.size })) }));
+      await receiverReady;
+      if (transferCancelledRef.current) return;
 
       for (let fi = 0; fi < selected.length; fi++) {
         if (transferCancelledRef.current) return;
@@ -632,13 +886,21 @@ export function useRoomSession({
         setFiles((prev) => prev.map((f, i) => (i === fi ? { ...f, status: "transferring" } : f)));
 
         while (offset < file.size) {
-          while (ch.readyState === "open" && ch.bufferedAmount > BUFFER_HIGH) {
+          while (true) {
             if (transferCancelledRef.current) return;
-            await waitForBufferSpace(ch);
+            if (ch.readyState !== "open") throw new Error("The peer connection closed during transfer.");
+            if (receiverPausedRef.current) {
+              await waitForReceiverResume();
+              continue;
+            }
+            if (ch.bufferedAmount > BUFFER_HIGH) {
+              await waitForBufferSpace(ch);
+              continue;
+            }
+            break;
           }
 
           if (transferCancelledRef.current) return;
-          if (ch.readyState !== "open") throw new Error("The peer connection closed during transfer.");
 
           const slice = file.slice(offset, offset + CHUNK_SIZE);
           const buf = await slice.arrayBuffer();
@@ -711,6 +973,8 @@ export function useRoomSession({
       }
     }
     resolvePendingFileAck();
+    resolvePendingReceiverReady(new Error("Transfer cancelled."));
+    wakeSenderFromReceiverPause();
     activeTransferIdRef.current = "";
     setSending(false);
     setFiles([]);
@@ -745,7 +1009,6 @@ export function useRoomSession({
     setStatusLine("");
     setPeerCount(0);
     setSending(false);
-    setZipping(false);
     setAwaitingVerify(false);
     setRoomCode("");
     setRoomLink("");
@@ -769,7 +1032,7 @@ export function useRoomSession({
     state, role, roomCode, roomLink, ttl, files, overall, speed,
     errorTitle, errorDetail, copyFeedback, pendingNames, statusLine,
     peerCount, channelReady, sending, turnstileToken, setTurnstileToken,
-    zipping, awaitingVerify, canSend, canCreate,
+    receivingToDisk, memoryFallback, awaitingVerify, canSend, canCreate,
     confirmAndCreateRoom, sendFilesNow, cancelTransfer, copy, reset, formatTTL,
   };
 }

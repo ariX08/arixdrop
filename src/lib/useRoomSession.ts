@@ -201,7 +201,7 @@ export function useRoomSession({
       getDirectory?: () => Promise<OpfsDirectoryHandleLike>;
     }) | undefined;
     if (!storage || typeof storage.getDirectory !== "function") {
-      throw new Error("Disk-backed receiving is not supported by this browser.");
+      throw new Error("This browser cannot save the file safely. Try a newer browser.");
     }
 
     const estimate = typeof storage.estimate === "function"
@@ -210,7 +210,7 @@ export function useRoomSession({
     if (estimate?.quota !== undefined && estimate?.usage !== undefined) {
       const available = Math.max(0, estimate.quota - estimate.usage);
       if (size > available) {
-        throw new Error("There is not enough browser storage available for this file.");
+        throw new Error("There isn’t enough free storage on this device to receive the file.");
       }
     }
 
@@ -573,7 +573,7 @@ export function useRoomSession({
               }
               setErrorTitle("Could not save received file");
               setErrorDetail(error instanceof Error ? error.message : "Disk write failed.");
-              setStatusLine("The file could not be written to device storage.");
+              setStatusLine("Couldn’t save this file. Free up some space and try again.");
               setReceivingToDisk(false);
               setState("error");
               transferCancelledRef.current = true;
@@ -677,7 +677,7 @@ export function useRoomSession({
         setState("transfer");
         setReceivingToDisk(false);
         setMemoryFallback(false);
-        setStatusLine("Preparing disk-backed storage…");
+        setStatusLine("Getting things ready…");
         setFiles(
           receiveMeta.map((f: { name: string; size: number }) => ({
             name: f.name,
@@ -700,7 +700,7 @@ export function useRoomSession({
             receiveModeRef.current = "opfs";
             setReceivingToDisk(true);
             recvT0 = performance.now();
-            setStatusLine("Receiving directly into disk-backed browser storage…");
+            setStatusLine("You’re ready to receive files.");
             ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "opfs" }));
           } catch (error) {
             if (transferCancelledRef.current) return;
@@ -708,13 +708,13 @@ export function useRoomSession({
             if (!storage || typeof storage.getDirectory !== "function") {
               const oversized = receiveMeta.find((file) => file.size > MAX_MEMORY_FALLBACK);
               if (oversized) {
-                failReceive(ch, receiveTransferId, new Error(`This browser cannot stream "${oversized.name}" to disk. Use an up-to-date browser with disk-backed file storage.`));
+                failReceive(ch, receiveTransferId, new Error(`This browser can’t receive "${oversized.name}". Open the invitation on a newer browser.`));
                 return;
               }
               receiveModeRef.current = "memory";
               setMemoryFallback(true);
               recvT0 = performance.now();
-              setStatusLine("Disk streaming is unavailable in this browser. Using memory fallback.");
+              setStatusLine("Using a compatibility download for this browser.");
               try {
                 ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "memory" }));
               } catch { /* */ }

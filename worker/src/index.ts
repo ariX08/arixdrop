@@ -1,5 +1,5 @@
 /**
- * Secure P2P signaling gateway.
+ * Secure P2P signaling gateway..
  *
  * Files never pass through this Worker. It authenticates room creation and
  * WebSocket signaling, then relays only offer/answer/ICE metadata.

@@ -250,6 +250,8 @@ export function useRoomSession({
     setErrorTitle("Could not save received file");
     setErrorDetail(message);
     setStatusLine(message);
+    setReceivingToDisk(false);
+    setMemoryFallback(false);
     setState("error");
   }
 
@@ -486,7 +488,7 @@ export function useRoomSession({
               } catch { /* The connection error path handles a closed channel. */ }
             }
           }).catch((error) => {
-            if (!receiveWriteFailedRef.current) {
+            if (!receiveWriteFailedRef.current && !transferCancelledRef.current) {
               receiveWriteFailedRef.current = true;
               sendReceiverError(error instanceof Error ? error.message : "Disk write failed.");
               const failedWriter = receiveWriterRef.current;
@@ -498,6 +500,7 @@ export function useRoomSession({
               setErrorTitle("Could not save received file");
               setErrorDetail(error instanceof Error ? error.message : "Disk write failed.");
               setStatusLine("The file could not be written to device storage.");
+              setReceivingToDisk(false);
               setState("error");
               transferCancelledRef.current = true;
             }
@@ -1016,6 +1019,8 @@ export function useRoomSession({
     setReceivingToDisk(false);
     setMemoryFallback(false);
     resolvePendingFileAck();
+    resolvePendingReceiverReady(new Error("Session reset."));
+    wakeSenderFromReceiverPause();
     activeTransferIdRef.current = "";
     clearTimers();
     disconnectSignaling();

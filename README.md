@@ -34,7 +34,7 @@ The frontend and Worker are separate deployments. Deploy the Worker first, confi
 
 ### 1. Configure the Cloudflare Worker
 
-The checked-in `worker/wrangler.toml` declares two SQLite-backed Durable Object classes:
+The checked-in `worker/wrangler.toml` declares two SQLite-backed Durable Object classes. `keep_vars = true` preserves the dashboard-managed `APP_ORIGINS` setting across Wrangler deployments:
 
 - `RoomDO`: one durable object per room. It stores the sender credential hash and expiry, authenticates both peers, caps signalling messages, and closes the room at its server-owned expiry.
 - `RateLimiterDO`: applies per-IP room-creation and join-attempt limits.

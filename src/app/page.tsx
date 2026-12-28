@@ -296,7 +296,7 @@ function HomeContent() {
                   {
                     n: "02",
                     title: "Share the code",
-                    body: "The recipient opens the link or types the code. Devices negotiate a direct connection.",
+                    body: "The recipient opens the invitation or enters the 12-character code. Devices connect directly.",
                   },
                   {
                     n: "03",

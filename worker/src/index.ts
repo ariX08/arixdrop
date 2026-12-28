@@ -411,6 +411,7 @@ export class RateLimiterDO {
 export class RoomDO {
   private state: DurableObjectStateLike;
   private connections = new Map<WebSocket, PeerConnection>();
+  private pendingRoles = new Set<PeerRole>();
   private roomRecord: RoomRecord | null = null;
 
   constructor(state: DurableObjectStateLike, _env: Env) {
@@ -570,15 +571,7 @@ export class RoomDO {
         return;
       }
 
-      const expectedHash = role === "sender" ? record.senderTokenHash : record.receiverTokenHash;
-      const suppliedHash = await sha256Hex(token);
-      if (!constantTimeEqual(suppliedHash, expectedHash)) {
-        this.sendError(socket, "This room code is invalid or has expired.");
-        try { socket.close(4403, "Invalid invitation"); } catch { /* */ }
-        return;
-      }
-
-      const occupied = Array.from(this.connections.entries()).some(
+      const occupied = this.pendingRoles.has(role) || Array.from(this.connections.entries()).some(
         ([otherSocket, otherConnection]) =>
           otherSocket !== socket &&
           otherConnection.role === role &&
@@ -590,9 +583,22 @@ export class RoomDO {
         return;
       }
 
+      // Reserve the role before the asynchronous hash comparison so two
+      // concurrent WebSocket handshakes cannot both claim the same seat.
+      this.pendingRoles.add(role);
+      const expectedHash = role === "sender" ? record.senderTokenHash : record.receiverTokenHash;
+      const suppliedHash = await sha256Hex(token);
+      if (!constantTimeEqual(suppliedHash, expectedHash)) {
+        this.pendingRoles.delete(role);
+        this.sendError(socket, "This room code is invalid or has expired.");
+        try { socket.close(4403, "Invalid invitation"); } catch { /* */ }
+        return;
+      }
+
       clearTimeout(connection.authTimer);
       connection.role = role;
       connection.authenticating = false;
+      this.pendingRoles.delete(role);
 
       const peers = this.connectedPeerCount();
       socket.send(JSON.stringify({

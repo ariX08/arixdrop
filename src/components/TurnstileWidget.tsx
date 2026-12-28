@@ -29,7 +29,7 @@ export function TurnstileWidget({
     if (size === "invisible") return null;
     return (
       <p className="text-xs text-[var(--muted)] text-center py-2">
-        Add NEXT_PUBLIC_TURNSTILE_SITE_KEY in Vercel to enable bot protection.
+        The security check is temporarily unavailable. Please try again later.
       </p>
     );
   }

@@ -393,6 +393,7 @@ export function useRoomSession({
 
       try {
         if (receiveModeRef.current === "opfs") {
+          if (transferCancelledRef.current) return;
           await receiveWriteChainRef.current;
           const writer = receiveWriterRef.current;
           const handle = receiveFileHandleRef.current;
@@ -413,7 +414,7 @@ export function useRoomSession({
           // Keep the OPFS file alive while the browser starts its download.
           setTimeout(() => {
             URL.revokeObjectURL(url);
-            void handle.remove?.().catch(() => { /* best effort */ });
+            if (handle.remove) void handle.remove().catch(() => { /* best effort */ });
           }, 10 * 60 * 1000);
           receiveFileHandleRef.current = null;
         } else {
@@ -588,7 +589,7 @@ export function useRoomSession({
         receiveModeRef.current = null;
         receiveWriteFailedRef.current = false;
         lastUi = 0;
-        recvT0 = performance.now();
+        recvT0 = 0;
         setState("transfer");
         setReceivingToDisk(false);
         setMemoryFallback(false);
@@ -614,6 +615,7 @@ export function useRoomSession({
             await openReceiverFile(receiveTransferId, 0, receiveMeta[0].size);
             receiveModeRef.current = "opfs";
             setReceivingToDisk(true);
+            recvT0 = performance.now();
             setStatusLine("Receiving directly into disk-backed browser storage…");
             ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "opfs" }));
           } catch (error) {
@@ -621,6 +623,7 @@ export function useRoomSession({
             if (typeof storage.getDirectory !== "function") {
               receiveModeRef.current = "memory";
               setMemoryFallback(true);
+              recvT0 = performance.now();
               setStatusLine("Disk streaming is unavailable in this browser. Using memory fallback.");
               try {
                 ch.send(JSON.stringify({ type: "receiver-ready", transferId: receiveTransferId, mode: "memory" }));
@@ -813,7 +816,7 @@ export function useRoomSession({
     if (!selected.length) return;
     setAwaitingVerify(false);
     setPendingNames(selected.map((file) => file.name));
-    selectedFilesRef.current = filesToSend;
+    selectedFilesRef.current = selected;
     setRole("sender");
     roleRef.current = "sender";
     setState("creating");
@@ -862,7 +865,7 @@ export function useRoomSession({
     setFiles(selected.map((f) => ({ name: f.name, size: f.size, progress: 0, status: "queued" as const })));
     const totalSize = selected.reduce((a, f) => a + f.size, 0) || 1;
     let sentTotal = 0;
-    const t0 = performance.now();
+    let t0 = 0;
     let lastUi = 0;
 
     try {
@@ -878,6 +881,7 @@ export function useRoomSession({
       ch.send(JSON.stringify({ type: "manifest", transferId, files: selected.map((f) => ({ name: f.name, size: f.size })) }));
       await receiverReady;
       if (transferCancelledRef.current) return;
+      t0 = performance.now();
 
       for (let fi = 0; fi < selected.length; fi++) {
         if (transferCancelledRef.current) return;
@@ -964,6 +968,9 @@ export function useRoomSession({
   function cancelTransfer() {
     if (state !== "transfer") return;
     transferCancelledRef.current = true;
+    cleanupReceiveStorage();
+    setReceivingToDisk(false);
+    setMemoryFallback(false);
     const ch = channelRef.current;
     if (ch?.readyState === "open") {
       try {
@@ -994,6 +1001,9 @@ export function useRoomSession({
 
   function reset() {
     transferCancelledRef.current = true;
+    cleanupReceiveStorage();
+    setReceivingToDisk(false);
+    setMemoryFallback(false);
     resolvePendingFileAck();
     activeTransferIdRef.current = "";
     clearTimers();

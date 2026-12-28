@@ -29,6 +29,7 @@ interface OpfsDirectoryHandleLike {
 
 const RECEIVE_PAUSE_AT = 8 * 1024 * 1024;
 const RECEIVE_RESUME_AT = 2 * 1024 * 1024;
+const MAX_MEMORY_FALLBACK = 256 * 1024 * 1024;
 
 function waitForBufferSpace(channel: RTCDataChannel): Promise<void> {
   return new Promise((resolve) => {
@@ -212,9 +213,9 @@ export function useRoomSession({
     const safeTransferId = transferId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
     const internalName = `arixdrop-${safeTransferId}-${index}.part`;
     const handle = await root.getFileHandle(internalName, { create: true });
+    receiveFileHandleRef.current = handle;
     const writer = await handle.createWritable();
 
-    receiveFileHandleRef.current = handle;
     receiveWriterRef.current = writer;
     receiveWriteChainRef.current = Promise.resolve();
     receiveQueuedBytesRef.current = 0;
@@ -229,6 +230,7 @@ export function useRoomSession({
     receiveFileHandleRef.current = null;
     receiveQueuedBytesRef.current = 0;
     receivePausedRef.current = false;
+    receiveModeRef.current = null;
 
     void (async () => {
       try { await receiveWriteChainRef.current; } catch { /* */ }
@@ -487,7 +489,12 @@ export function useRoomSession({
             if (!receiveWriteFailedRef.current) {
               receiveWriteFailedRef.current = true;
               sendReceiverError(error instanceof Error ? error.message : "Disk write failed.");
-              cleanupReceiveStorage();
+              const failedWriter = receiveWriterRef.current;
+              const failedHandle = receiveFileHandleRef.current;
+              receiveWriterRef.current = null;
+              receiveFileHandleRef.current = null;
+              if (failedWriter?.abort) void failedWriter.abort().catch(() => { /* best effort */ });
+              if (failedHandle?.remove) void failedHandle.remove().catch(() => { /* best effort */ });
               setErrorTitle("Could not save received file");
               setErrorDetail(error instanceof Error ? error.message : "Disk write failed.");
               setStatusLine("The file could not be written to device storage.");
@@ -621,6 +628,10 @@ export function useRoomSession({
           } catch (error) {
             const storage = navigator.storage as StorageManager & { getDirectory?: () => Promise<OpfsDirectoryHandleLike> };
             if (typeof storage.getDirectory !== "function") {
+              if (receiveMeta[0].size > MAX_MEMORY_FALLBACK) {
+                failReceive(ch, receiveTransferId, new Error("This browser cannot stream large files to disk. Use an up-to-date browser with disk-backed file storage."));
+                return;
+              }
               receiveModeRef.current = "memory";
               setMemoryFallback(true);
               recvT0 = performance.now();

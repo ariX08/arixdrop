@@ -17,6 +17,7 @@ interface DurableObjectStateLike {
     get<T = unknown>(key: string): Promise<T | undefined>;
     put<T = unknown>(key: string, value: T): Promise<void>;
     delete(key: string): Promise<boolean>;
+    deleteAll(): Promise<void>;
     setAlarm(scheduledTime: number): Promise<void>;
     deleteAlarm(): Promise<void>;
     sql: {
@@ -148,14 +149,50 @@ function randomToken(byteLength = 32): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+async function readRequestTextLimited(request: Request, maxBytes: number): Promise<string> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      totalBytes += result.value.byteLength;
+      if (totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch { /* */ }
+        throw new Error("Request body is too large.");
+      }
+      chunks.push(result.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* */ }
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(body);
+  } catch {
+    throw new Error("Request body must be valid UTF-8.");
+  }
+}
+
 async function checkRateLimit(
   env: Env,
   request: Request,
   scope: string,
   limit: number,
-  windowMs: number
+  windowMs: number,
+  identityOverride?: string
 ): Promise<{ allowed: boolean; retryAfter: number }> {
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = identityOverride || request.headers.get("CF-Connecting-IP") || "unknown";
   const key = await sha256Hex(scope + ":" + ip);
   const id = env.RATE_LIMITER.idFromName("global");
   const limiter = env.RATE_LIMITER.get(id);
@@ -225,12 +262,14 @@ async function createRoom(request: Request, env: Env, origin: string): Promise<R
 
   let bodyText: string;
   try {
-    bodyText = await request.text();
-  } catch {
-    return json({ error: "Invalid request body." }, 400, origin);
-  }
-  if (new TextEncoder().encode(bodyText).byteLength > MAX_REQUEST_BYTES) {
-    return json({ error: "Request is too large." }, 413, origin);
+    bodyText = await readRequestTextLimited(request, MAX_REQUEST_BYTES);
+  } catch (error) {
+    const tooLarge = error instanceof Error && error.message === "Request body is too large.";
+    return json(
+      { error: tooLarge ? "Request is too large." : "Invalid request body." },
+      tooLarge ? 413 : 400,
+      origin
+    );
   }
 
   let body: { turnstileToken?: unknown };
@@ -242,6 +281,13 @@ async function createRoom(request: Request, env: Env, origin: string): Promise<R
 
   if (typeof body.turnstileToken !== "string" || !body.turnstileToken.trim()) {
     return json({ error: "Complete the security check and try again." }, 400, origin);
+  }
+
+  const globalRate = await checkRateLimit(env, request, "create-global", 500, 10 * 60 * 1000, "all");
+  if (!globalRate.allowed) {
+    const response = json({ error: "Room creation is temporarily busy. Please try again shortly." }, 429, origin);
+    response.headers.set("Retry-After", String(globalRate.retryAfter));
+    return response;
   }
 
   const rate = await checkRateLimit(env, request, "create", 5, 10 * 60 * 1000);
@@ -298,6 +344,9 @@ export class RateLimiterDO {
     this.ready = this.state.blockConcurrencyWhile(async () => {
       this.state.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL)"
+      );
+      this.state.storage.sql.exec(
+        "CREATE INDEX IF NOT EXISTS idx_rate_limits_window_start ON rate_limits(window_start)"
       );
     });
   }
@@ -466,12 +515,29 @@ export class RoomDO {
       try { socket.close(4400, "Invalid message"); } catch { /* */ }
       return;
     }
+    if (new TextEncoder().encode(data).byteLength > MAX_SIGNAL_BYTES) {
+      try { socket.close(4400, "Invalid message"); } catch { /* */ }
+      return;
+    }
 
     const record = this.roomRecord;
     if (!record || record.expiresAt <= Date.now()) {
       this.sendError(socket, "Room expired or unavailable.");
       try { socket.close(4404, "Room unavailable"); } catch { /* */ }
       return;
+    }
+
+    if (connection.role !== null) {
+      const now = Date.now();
+      if (now - connection.windowStartedAt >= 60_000) {
+        connection.windowStartedAt = now;
+        connection.messageCount = 0;
+      }
+      connection.messageCount++;
+      if (connection.messageCount > MAX_SIGNAL_MESSAGES_PER_MINUTE) {
+        try { socket.close(4429, "Signaling rate limit exceeded"); } catch { /* */ }
+        return;
+      }
     }
 
     let message: Record<string, unknown>;
@@ -553,17 +619,6 @@ export class RoomDO {
       return;
     }
 
-    const now = Date.now();
-    if (now - connection.windowStartedAt >= 60_000) {
-      connection.windowStartedAt = now;
-      connection.messageCount = 0;
-    }
-    connection.messageCount++;
-    if (connection.messageCount > MAX_SIGNAL_MESSAGES_PER_MINUTE) {
-      try { socket.close(4429, "Signaling rate limit exceeded"); } catch { /* */ }
-      return;
-    }
-
     const type = message.type;
     const role = connection.role;
     const isAllowedType =
@@ -609,6 +664,15 @@ export class RoomDO {
       }
     }
 
+    const safePayload = type === "ice"
+      ? {
+          candidate: payloadRecord.candidate,
+          ...(typeof payloadRecord.sdpMid === "string" ? { sdpMid: payloadRecord.sdpMid } : {}),
+          ...(typeof payloadRecord.sdpMLineIndex === "number" ? { sdpMLineIndex: payloadRecord.sdpMLineIndex } : {}),
+          ...(typeof payloadRecord.usernameFragment === "string" ? { usernameFragment: payloadRecord.usernameFragment } : {}),
+        }
+      : { type, sdp: payloadRecord.sdp };
+
     for (const [otherSocket, otherConnection] of this.connections) {
       if (
         otherSocket !== socket &&
@@ -616,7 +680,7 @@ export class RoomDO {
         otherSocket.readyState === WebSocket.OPEN
       ) {
         try {
-          otherSocket.send(JSON.stringify({ type, from: role, payload }));
+          otherSocket.send(JSON.stringify({ type, from: role, payload: safePayload }));
         } catch { /* */ }
       }
     }
@@ -666,8 +730,8 @@ export class RoomDO {
     }
     this.connections.clear();
     this.roomRecord = null;
-    await this.state.storage.delete("room");
     await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
   }
 
   async alarm(): Promise<void> {

@@ -456,7 +456,13 @@ export function useRoomSession({
           a.click();
           a.remove();
 
-          // Keep the OPFS file alive while the browser starts its download.
+          // Keep the backing file available while the browser streams its
+          // download. Use a conservative size-based retention period because
+          // browsers do not expose a reliable completion event for anchor downloads.
+          const retentionMs = Math.min(
+            24 * 60 * 60 * 1000,
+            Math.max(15 * 60 * 1000, (meta.size / (1024 * 1024)) * 1000 + 15 * 60 * 1000)
+          );
           setTimeout(() => {
             URL.revokeObjectURL(url);
             if (cleanupRoot && cleanupName && cleanupRoot.removeEntry) {
@@ -464,7 +470,7 @@ export function useRoomSession({
             } else if (handle.remove) {
               void handle.remove().catch(() => { /* best effort */ });
             }
-          }, 10 * 60 * 1000);
+          }, retentionMs);
           receiveFileHandleRef.current = null;
           receiveOpfsRootRef.current = null;
           receiveTempNameRef.current = null;
@@ -492,8 +498,6 @@ export function useRoomSession({
 
         if (current < receiveMeta.length && receiveModeRef.current === "opfs") {
           await openReceiverFile(receiveTransferId, current, receiveMeta[current].size);
-        } else if (current < receiveMeta.length && receiveMeta[current].size > MAX_MEMORY_FALLBACK) {
-          throw new Error("This browser cannot stream the next large file to disk. Use a current browser with disk-backed file storage.");
         }
 
         ch.send(JSON.stringify({ type: "file-ack", index: completedIndex, transferId: receiveTransferId }));
@@ -693,8 +697,9 @@ export function useRoomSession({
             if (transferCancelledRef.current) return;
             const storage = navigator.storage as (StorageManager & { getDirectory?: () => Promise<OpfsDirectoryHandleLike> }) | undefined;
             if (!storage || typeof storage.getDirectory !== "function") {
-              if (receiveMeta[0].size > MAX_MEMORY_FALLBACK) {
-                failReceive(ch, receiveTransferId, new Error("This browser cannot stream large files to disk. Use an up-to-date browser with disk-backed file storage."));
+              const oversized = receiveMeta.find((file) => file.size > MAX_MEMORY_FALLBACK);
+              if (oversized) {
+                failReceive(ch, receiveTransferId, new Error(`This browser cannot stream "${oversized.name}" to disk. Use an up-to-date browser with disk-backed file storage.`));
                 return;
               }
               receiveModeRef.current = "memory";

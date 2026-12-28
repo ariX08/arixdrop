@@ -95,7 +95,7 @@ An origin is a scheme + hostname + optional port. Do not include a path. Include
 4. The receiver joins with the invitation code. The sender joins with its private sender token.
 5. Both peers receive the same absolute expiry timestamp from the Worker. Their countdowns are calculated against that timestamp rather than starting independent 15-minute timers.
 6. The Worker relays only authenticated offer/answer/ICE messages. File bytes stay on the WebRTC DataChannel.
-7. The Durable Object alarm closes the room at expiry. Reconnecting does not extend the room lifetime.
+7. The Durable Object alarm closes the room at expiry. When the sender disconnects or resets the session, the Worker revokes the room immediately. A recipient can reconnect while the sender remains present. Reconnecting does not extend the room lifetime.
 
 Invitations are placed in the URL fragment (`/#room=...`) so the code is not sent as part of the page's HTTP request or normal referrer.
 

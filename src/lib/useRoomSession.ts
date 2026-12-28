@@ -7,9 +7,9 @@ import {
   CHUNK_SIZE,
   createDataChannel,
   createPeerConnection,
-  generateRoomCode,
 } from "@/lib/webrtc";
-import { SignalingClient } from "@/lib/signaling";
+import { createRoom, SignalingClient } from "@/lib/signaling";
+import { ROOM_CODE_PATTERN } from "@/lib/types";
 
 interface WritableFileStreamLike {
   write(data: ArrayBuffer): Promise<void>;
@@ -301,22 +301,31 @@ export function useRoomSession({
     [clearTimers, disconnectSignaling, teardownRtc]
   );
 
-  function startTTL(seconds: number) {
+  function startTTL(expiresAt: number, serverNow: number) {
     if (ttlRef.current) clearInterval(ttlRef.current);
-    let remaining = seconds;
-    setTtl(remaining);
-    ttlRef.current = setInterval(() => {
-      remaining -= 1;
+
+    // Both peers count down to the same server-owned expiry timestamp.
+    const serverClockOffset = serverNow - Date.now();
+    const updateRemaining = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((expiresAt - (Date.now() + serverClockOffset)) / 1000)
+      );
       setTtl(remaining);
       if (remaining <= 0) {
         clearTimers();
         disconnectSignaling();
         teardownRtc();
         setErrorTitle("Room expired");
-        setErrorDetail("Nobody joined in time. Create a new room to try again.");
+        setErrorDetail("This room has expired. Create a new room to send files.");
         setState("error");
       }
-    }, 1000);
+    };
+
+    updateRemaining();
+    if (expiresAt > serverNow) {
+      ttlRef.current = setInterval(updateRemaining, 1000);
+    }
   }
 
   async function flushPendingIce(pc: RTCPeerConnection) {
@@ -748,8 +757,17 @@ export function useRoomSession({
     }
   }
 
-  async function handleSignalMessage(ev: { type: string; payload?: unknown; peers?: number }) {
+  async function handleSignalMessage(ev: {
+    type: string;
+    payload?: unknown;
+    peers?: number;
+    expiresAt?: number;
+    serverNow?: number;
+  }) {
     if (ev.type === "joined" && typeof ev.peers === "number") {
+      if (typeof ev.expiresAt === "number" && typeof ev.serverNow === "number") {
+        startTTL(ev.expiresAt, ev.serverNow);
+      }
       setPeerCount(ev.peers);
       if (ev.peers >= 2) {
         setStatusLine(
@@ -830,27 +848,39 @@ export function useRoomSession({
     }
   }
 
-  async function connectAndJoin(code: string, as: "sender" | "receiver") {
+  async function connectAndJoin(code: string, as: "sender" | "receiver", token: string) {
     roleRef.current = as;
     disconnectSignaling();
     teardownRtc();
     const client = new SignalingClient();
     signalingRef.current = client;
     client.on((ev) => {
-      void handleSignalMessage(ev as { type: string; payload?: unknown; peers?: number });
+      void handleSignalMessage(ev as {
+        type: string;
+        payload?: unknown;
+        peers?: number;
+        expiresAt?: number;
+        serverNow?: number;
+      });
       if (ev.type === "socket-error") {
         setErrorTitle("Signaling unavailable");
         setErrorDetail(ev.message);
         setState("error");
       }
     });
-    await client.connect(code);
+    await client.connect(code, as, token);
   }
 
   useEffect(() => {
     if (!joinRequest) return;
-    const code = joinRequest.code.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (code.length !== 6) return;
+    const code = joinRequest.code.toUpperCase();
+    if (!ROOM_CODE_PATTERN.test(code)) {
+      setErrorTitle("Invalid room code");
+      setErrorDetail("Check the invitation and enter the full 12-character code.");
+      setState("error");
+      onJoinHandled?.();
+      return;
+    }
     if (joinRequest.nonce === lastJoinNonce.current) return;
     lastJoinNonce.current = joinRequest.nonce;
     let cancelled = false;
@@ -868,10 +898,9 @@ export function useRoomSession({
       setPendingNames([]);
       setPeerCount(0);
       try {
-        await connectAndJoin(code, "receiver");
+        await connectAndJoin(code, "receiver", code);
         if (!cancelled) {
           setState("waiting");
-          startTTL(15 * 60);
           onJoinHandled?.();
           try { setupPeerConnection(); } catch { /* */ }
         }
@@ -889,8 +918,8 @@ export function useRoomSession({
   }, [joinRequest?.nonce, joinRequest?.code]);
 
   async function confirmAndCreateRoom() {
-    if (siteKey && !turnstileToken) {
-      setStatusLine("Complete verification to continue");
+    if (!siteKey || !turnstileToken) {
+      setStatusLine("Complete the security check to continue.");
       return;
     }
     const selected = selectedFilesRef.current;
@@ -904,15 +933,15 @@ export function useRoomSession({
     clearTimers();
     disconnectSignaling();
     teardownRtc();
-    const code = generateRoomCode();
-    const link = `${typeof window !== "undefined" ? window.location.origin : ""}?room=${code}`;
-    setRoomCode(code);
-    setRoomLink(link);
     try {
-      await connectAndJoin(code, "sender");
+      const created = await createRoom(turnstileToken);
+      const code = created.code;
+      const link = window.location.origin + "/#room=" + encodeURIComponent(code);
+      setRoomCode(code);
+      setRoomLink(link);
+      await connectAndJoin(code, "sender", created.senderToken);
       setState("waiting");
       setStatusLine("Waiting for the other device to join…");
-      startTTL(15 * 60);
       try {
         const pc = setupPeerConnection();
         if (!channelRef.current) {
@@ -922,9 +951,9 @@ export function useRoomSession({
         }
       } catch { /* */ }
     } catch (e) {
-      setState("waiting");
-      setStatusLine(e instanceof Error ? e.message : "Signaling offline");
-      startTTL(15 * 60);
+      setErrorTitle("Could not create room");
+      setErrorDetail(e instanceof Error ? e.message : "The room could not be created. Please try again.");
+      setState("error");
     }
   }
 
@@ -1128,7 +1157,7 @@ export function useRoomSession({
 
   const canSend =
     role === "sender" && peerCount >= 2 && channelReady && !sending && state === "waiting";
-  const canCreate = !siteKey || !!turnstileToken;
+  const canCreate = Boolean(siteKey && turnstileToken);
 
   return {
     state, role, roomCode, roomLink, ttl, files, overall, speed,

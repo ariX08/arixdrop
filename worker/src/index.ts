@@ -371,7 +371,7 @@ export class RateLimiterDO {
       return new Response("Bad request", { status: 400 });
     }
 
-    const limit = Math.max(1, Math.min(100, Math.floor(body.limit)));
+    const limit = Math.max(1, Math.min(10_000, Math.floor(body.limit)));
     const windowMs = Math.max(1000, Math.min(60 * 60 * 1000, Math.floor(body.windowMs)));
     const now = Date.now();
     const rows = this.state.storage.sql.exec(

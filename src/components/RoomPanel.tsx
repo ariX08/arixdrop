@@ -87,6 +87,7 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
             <p className="text-sm text-[var(--muted)] mb-3 text-center">Verify you&apos;re human to create the room</p>
             <TurnstileWidget
               size="normal"
+              action="create_room"
               onSuccess={(token) => s.setTurnstileToken(token)}
               onError={() => s.setTurnstileToken(null)}
               onExpire={() => s.setTurnstileToken(null)}
@@ -207,14 +208,9 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
               <span>{formatBytes(transferred)} transferred</span>
               <span>{formatBytes(totalBytes || 0)} total</span>
             </div>
-            {s.role === "receiver" && s.receivingToDisk && (
-              <p className="mt-3 text-center text-xs text-[var(--muted)]">
-                Streaming to disk-backed browser storage. File data is not accumulated in page memory.
-              </p>
-            )}
             {s.role === "receiver" && s.memoryFallback && (
               <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-[var(--ink)]">
-                This browser cannot stream to disk storage. The compatibility download may use memory proportional to the file size.
+                This browser can’t save a file this large. Open the room on a newer browser to receive it.
               </p>
             )}
 
@@ -235,7 +231,11 @@ export function RoomPanel({ joinRequest, initialFiles, onJoinHandled, onReset }:
               </div>
             )}
 
-            <button type="button" onClick={s.cancelTransfer} className="mt-5 w-full h-10 rounded-xl border border-[var(--border-strong)] text-sm font-medium text-[var(--ink)] hover:bg-[var(--bg-soft)] transition">
+            <button
+              type="button"
+              onClick={s.cancelTransfer}
+              className="mt-5 w-full h-10 rounded-xl border border-[var(--border-strong)] text-sm font-medium text-[var(--muted)] transition-colors hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:text-red-400"
+            >
               Cancel transfer
             </button>
           </motion.div>

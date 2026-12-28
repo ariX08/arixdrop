@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import CodeSlots from "./CodeSlots";
+import { ROOM_CODE_PATTERN } from "@/lib/types";
 
 interface JoinModalProps {
   open: boolean;
@@ -31,13 +32,16 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
   }, [open, onClose]);
 
   function tryJoin(value: string) {
-    const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (cleaned.length !== 6) return;
+    const cleaned = value.toUpperCase();
+    if (!ROOM_CODE_PATTERN.test(cleaned)) {
+      setStatus("error");
+      return;
+    }
     setStatus("success");
     setTimeout(() => onJoin(cleaned), 350);
   }
 
-  const codeReady = code.replace(/[^A-Z0-9]/gi, "").length === 6;
+  const codeReady = ROOM_CODE_PATTERN.test(code.toUpperCase());
   const canJoin = codeReady;
 
   return (

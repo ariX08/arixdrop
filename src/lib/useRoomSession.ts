@@ -397,6 +397,15 @@ export function useRoomSession({
       wakeSenderFromReceiverPause();
       resolvePendingReceiverReady(new Error("The peer disconnected before receiving could start."));
       resolvePendingFileAck();
+      if (who === "receiver" && receiveTransferId && !transferCancelledRef.current) {
+        transferCancelledRef.current = true;
+        cleanupReceiveStorage();
+        setReceivingToDisk(false);
+        setMemoryFallback(false);
+        setErrorTitle("Connection interrupted");
+        setErrorDetail("The sender disconnected before all files were received. The partial temporary file was removed.");
+        setState("error");
+      }
     };
     ch.onerror = () => {
       setStatusLine("Data channel error");
@@ -491,7 +500,11 @@ export function useRoomSession({
           setOverall(1);
           setState("complete");
           setStatusLine("Files saved. Your browser downloads are ready.");
+          setReceivingToDisk(false);
+          setMemoryFallback(false);
           receiveModeRef.current = null;
+          receiveTransferId = "";
+          activeTransferIdRef.current = "";
         }
       } catch (error) {
         failReceive(ch, receiveTransferId, error);

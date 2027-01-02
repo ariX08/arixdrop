@@ -30,7 +30,7 @@ const firstEmptyOf = (slots: string[]) => {
 const isFull = (slots: string[]) => slots.every(Boolean);
 
 export default function CodeSlots({
-  length = 6,
+  length = 24,
   value,
   defaultValue = '',
   onChange,

@@ -90,7 +90,7 @@ An origin is a scheme + hostname + optional port. Do not include a path. Include
 ## Room and invitation security
 
 1. The sender requests a room. The Worker verifies Turnstile and applies a creation rate limit.
-2. The Worker generates a cryptographically random 12-character invitation and a separate sender-only secret.
+2. The Worker generates a cryptographically random 24-character invitation and a separate sender-only secret.
 3. The room is reserved in its Durable Object. A join request for an unknown code returns not found; it never creates a room.
 4. The receiver joins with the invitation code. The sender joins with its private sender token.
 5. Both peers receive the same absolute expiry timestamp from the Worker. Their countdowns are calculated against that timestamp rather than starting independent 15-minute timers.

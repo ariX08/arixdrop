@@ -12,13 +12,13 @@ Peer-to-peer file transfer between browsers. The separate Cloudflare signaling W
 | File transfer | WebRTC DataChannel | Browser-to-browser file data |
 | Receiver storage | Origin Private File System (OPFS), where supported | Disk-backed receiving for large files |
 
-The authoritative signaling Worker lives in **ariX08/arixdrop-signaling**. Do not deploy the legacy \`worker/\` folder in this frontend repository as the production signaling service.
+The authoritative signaling Worker lives in **ariX08/arixdrop-signaling**. Do not deploy the legacy `worker/` folder in this frontend repository as the production signaling service.
 
 ## Local frontend development
 
-1. Copy \`.env.example\` to \`.env.local\`.
-2. Set a Cloudflare Turnstile **test site key** in \`NEXT_PUBLIC_TURNSTILE_SITE_KEY\`.
-3. Set \`NEXT_PUBLIC_SIGNALING_URL=ws://localhost:8787/ws\` to use the locally running signaling Worker, or use the deployed Worker URL for an integration test.
+1. Copy `.env.example` to `.env.local`.
+2. Set a Cloudflare Turnstile **test site key** in `NEXT_PUBLIC_TURNSTILE_SITE_KEY`.
+3. Set `NEXT_PUBLIC_SIGNALING_URL=ws://localhost:8787/ws` to use the locally running signaling Worker, or use the deployed Worker URL for an integration test.
 4. Run the frontend:
 
 ~~~bash
@@ -26,9 +26,9 @@ npm install
 npm run dev
 ~~~
 
-The frontend listens on \`http://localhost:3000\`.
+The frontend listens on `http://localhost:3000`.
 
-To run the signaling service locally, follow the instructions in the [signaling repository README](https://github.com/ariX08/arixdrop-signaling). Its local \`.dev.vars\` should allow \`http://localhost:3000\` and use the matching Turnstile test secret.
+To run the signaling service locally, follow the instructions in the [signaling repository README](https://github.com/ariX08/arixdrop-signaling). Its local `.dev.vars` should allow `http://localhost:3000` and use the matching Turnstile test secret.
 
 ## Production frontend deployment
 
@@ -38,10 +38,10 @@ In Vercel → Project → Settings → Environment Variables, set:
 
 | Variable | Value |
 |---|---|
-| \`NEXT_PUBLIC_SIGNALING_URL\` | \`wss://arixdrop-signaling.<your-workers-subdomain>.workers.dev/ws\` |
-| \`NEXT_PUBLIC_TURNSTILE_SITE_KEY\` | Public Turnstile site key |
+| `NEXT_PUBLIC_SIGNALING_URL` | `wss://arixdrop-signaling.<your-workers-subdomain>.workers.dev/ws` |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Public Turnstile site key |
 
-The frontend derives the HTTPS room-creation endpoint (\`/api/rooms\`) from \`NEXT_PUBLIC_SIGNALING_URL\`. Do not put the Turnstile secret in Vercel or in a \`NEXT_PUBLIC_*\` variable.
+The frontend derives the HTTPS room-creation endpoint (`/api/rooms`) from `NEXT_PUBLIC_SIGNALING_URL`. Do not put the Turnstile secret in Vercel or in a `NEXT_PUBLIC_*` variable.
 
 Redeploy the Vercel frontend after changing its environment variables.
 
@@ -51,19 +51,20 @@ The Worker is deployed from the separate [ariX08/arixdrop-signaling repository](
 
 Follow that repository's README for Cloudflare Git integration, Durable Object migrations, Worker variables, secrets, logs, and deployment. The production Worker requires:
 
-- \`APP_ORIGINS\`: exact comma-separated frontend origins.
-- \`TURNSTILE_SECRET_KEY\`: Secret for the same Turnstile widget whose public site key is configured in Vercel.
+- `APP_ORIGINS`: exact comma-separated frontend origins.
+- `TURNSTILE_SECRET_KEY`: Secret for the same Turnstile widget whose public site key is configured in Vercel.
 
 The allowed origin must match the frontend's origin exactly, including the scheme. Do not include a path or wildcard.
 
 ## Room and invitation security
 
-- Room invitations are **24 characters** from the unambiguous alphanumeric alphabet \`ABCDEFGHJKLMNPQRSTUVWXYZ23456789\`.
+- Room invitations are **24 characters** from the unambiguous alphanumeric alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`.
+- New rooms always receive 24-character codes. The frontend temporarily accepts 12-character invitations from rooms that were already open during deployment; those rooms keep their original 15-minute expiry.
 - The Worker creates rooms explicitly. Guessing a valid-format code never creates a room.
 - The sender receives a separate private credential; the receiver uses the invitation code.
 - The Worker stores SHA-256 digests of the generated credentials and verifies them before relaying signaling.
 - Rooms expire after 15 minutes using a server-owned expiry timestamp.
-- Invitation codes are placed in the URL fragment (\`/#room=...\`) so they are not sent in the page's HTTP request or ordinary referrer headers.
+- Invitation codes are placed in the URL fragment (`/#room=...`) so they are not sent in the page's HTTP request or ordinary referrer headers.
 - The Worker relays only authenticated offer/answer/ICE metadata. File bytes remain on the WebRTC DataChannel.
 
 The active signaling limits are:

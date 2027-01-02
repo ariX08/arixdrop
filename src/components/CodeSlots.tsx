@@ -17,8 +17,8 @@ const CHECK_RISE = 8;
 const SINK_FADE = 0.6;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-// Accept A-Z and 0-9 only (room codes are alphanumeric)
-const charsOf = (raw: any) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Match the room-code alphabet and omit visually ambiguous characters.
+const charsOf = (raw: any) => String(raw ?? '').toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '');
 const toSlots = (raw: any, n: number) => {
   const d = charsOf(raw).slice(0, n);
   return Array.from({ length: n }, (_, i) => d[i] ?? '');

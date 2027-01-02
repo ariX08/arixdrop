@@ -141,6 +141,11 @@ export default function CodeSlots({
       crossed.forEach(j => glide.current.add(j));
       activeMv.jump(next);
       setActive(next);
+
+      // Keep the active slot visible inside the horizontally scrollable
+      // 24-character code row, especially on narrow mobile screens.
+      const activeSlot = rowRef.current?.children.item(next + 1) as HTMLElement | null;
+      activeSlot?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
     [activeMv]
   );

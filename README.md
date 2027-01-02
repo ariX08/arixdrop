@@ -66,7 +66,17 @@ The allowed origin must match the frontend's origin exactly, including the schem
 - Invitation codes are placed in the URL fragment (\`/#room=...\`) so they are not sent in the page's HTTP request or ordinary referrer headers.
 - The Worker relays only authenticated offer/answer/ICE metadata. File bytes remain on the WebRTC DataChannel.
 
-The signaling repository README documents the active global and per-IP rate limits. Keep that repository and this frontend repository on compatible releases when deploying.
+The active signaling limits are:
+
+| Operation | Global limit | Per-IP limit |
+|---|---:|---:|
+| Room creation | 20 per 10 minutes | 3 per 10 minutes |
+| Room-code join attempts | 120 per minute | 8 per minute |
+| Authenticated signaling messages | Not separately global-capped | 300 per minute per connected peer |
+
+Global limits are shared across all users and IP addresses. Reaching a global limit temporarily rejects that operation for everyone until its fixed time window resets.
+
+The signaling repository README documents the active implementation and deployment details. Keep that repository and this frontend repository on compatible releases when deploying.
 
 ## License
 

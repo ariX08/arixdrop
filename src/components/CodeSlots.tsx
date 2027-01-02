@@ -17,8 +17,8 @@ const CHECK_RISE = 8;
 const SINK_FADE = 0.6;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-// Accept A-Z and 0-9 only (room codes are alphanumeric)
-const charsOf = (raw: any) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Match the room-code alphabet and omit visually ambiguous characters.
+const charsOf = (raw: any) => String(raw ?? '').toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '');
 const toSlots = (raw: any, n: number) => {
   const d = charsOf(raw).slice(0, n);
   return Array.from({ length: n }, (_, i) => d[i] ?? '');
@@ -30,7 +30,7 @@ const firstEmptyOf = (slots: string[]) => {
 const isFull = (slots: string[]) => slots.every(Boolean);
 
 export default function CodeSlots({
-  length = 6,
+  length = 24,
   value,
   defaultValue = '',
   onChange,
@@ -141,6 +141,11 @@ export default function CodeSlots({
       crossed.forEach(j => glide.current.add(j));
       activeMv.jump(next);
       setActive(next);
+
+      // Keep the active slot visible inside the horizontally scrollable
+      // 24-character code row, especially on narrow mobile screens.
+      const activeSlot = rowRef.current?.children.item(next + 1) as HTMLElement | null;
+      activeSlot?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
     [activeMv]
   );

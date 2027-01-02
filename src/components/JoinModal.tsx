@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import CodeSlots from "./CodeSlots";
-import { ROOM_CODE_PATTERN } from "@/lib/types";
+import { ROOM_CODE_LENGTH, ROOM_CODE_PATTERN } from "@/lib/types";
 
 interface JoinModalProps {
   open: boolean;
@@ -18,7 +18,7 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
 
   useEffect(() => {
     if (open) {
-      setCode(initialCode.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6));
+      setCode(initialCode.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, ROOM_CODE_LENGTH));
       setStatus("idle");
     }
   }, [open, initialCode]);
@@ -67,12 +67,12 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
               Enter room code
             </h2>
             <p className="text-sm text-[var(--muted)] mb-6">
-              Enter the 12-character code from the sender.
+              Enter the 24-character code from the sender.
             </p>
 
             <div className="flex justify-center mb-5 overflow-x-auto">
               <CodeSlots
-                length={12}
+                length={ROOM_CODE_LENGTH}
                 value={code}
                 onChange={(v) => {
                   setCode(v.toUpperCase());
@@ -88,8 +88,8 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
                 slotColor="rgba(99, 91, 255, 0.1)"
                 digitColor="var(--ink)"
                 dangerColor="#df1b41"
-                slotSize={23}
-                gap={2}
+                slotSize={18}
+                gap={1}
                 radius={12}
                 ariaLabel="Room code"
               />

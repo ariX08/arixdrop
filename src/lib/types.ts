@@ -28,4 +28,5 @@ export const SIGNALING_URL =
   (process.env.NODE_ENV === "development" ? "ws://localhost:8787" : "");
 
 export const ROOM_CODE_LENGTH = 24;
-export const ROOM_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{24}$/;
+// New rooms use 24 characters. Accept 12-character legacy rooms while their 15-minute TTL drains after deployment.
+export const ROOM_CODE_PATTERN = /^(?:[A-HJ-NP-Z2-9]{24}|[A-HJ-NP-Z2-9]{12})$/;

@@ -876,7 +876,7 @@ export function useRoomSession({
     const code = joinRequest.code.toUpperCase();
     if (!ROOM_CODE_PATTERN.test(code)) {
       setErrorTitle("Invalid room code");
-      setErrorDetail("Check the invitation and enter the full 12-character code.");
+      setErrorDetail("Check the invitation and enter the full 24-character code.");
       setState("error");
       onJoinHandled?.();
       return;

@@ -1,110 +1,72 @@
 # AriXDrop
 
-Peer-to-peer file transfer between browsers. The Cloudflare Worker creates and protects short-lived rooms, then relays only WebRTC connection metadata. File contents travel directly between the two devices over an encrypted WebRTC DataChannel; the Worker does not receive or store the files.
+Peer-to-peer file transfer between browsers. The separate Cloudflare signaling Worker creates and protects short-lived rooms, then relays only WebRTC connection metadata. File contents travel directly between the two devices over an encrypted WebRTC DataChannel; the signaling Worker does not receive or store files.
 
 ## Stack
 
 | Layer | Technology | Role |
 |---|---|---|
 | Frontend | Next.js + React | Room UI and file selection |
-| Room/signalling service | Cloudflare Worker + SQLite-backed Durable Objects | Room creation, invitations, expiry, rate limits and WebRTC signalling |
+| Signaling service | [ariX08/arixdrop-signaling](https://github.com/ariX08/arixdrop-signaling) | Room creation, invitation authentication, expiry, rate limits and WebRTC signaling |
+| Room state and limits | Cloudflare Durable Objects with SQLite storage | Short-lived room credentials and shared rate-limit counters |
 | File transfer | WebRTC DataChannel | Browser-to-browser file data |
 | Receiver storage | Origin Private File System (OPFS), where supported | Disk-backed receiving for large files |
 
-## Local development
+The authoritative signaling Worker lives in **ariX08/arixdrop-signaling**. Do not deploy the legacy \`worker/\` folder in this frontend repository as the production signaling service.
 
-1. Copy `.env.example` to `.env.local`.
-2. Set a valid Turnstile **test site key** in `NEXT_PUBLIC_TURNSTILE_SITE_KEY`.
-3. Create `worker/.dev.vars` with:
-   - `APP_ORIGINS=http://localhost:3000`
-   - `TURNSTILE_SECRET_KEY=<your matching Turnstile test secret>`
-4. Run the Worker and frontend in separate terminals:
+## Local frontend development
 
-```bash
+1. Copy \`.env.example\` to \`.env.local\`.
+2. Set a Cloudflare Turnstile **test site key** in \`NEXT_PUBLIC_TURNSTILE_SITE_KEY\`.
+3. Set \`NEXT_PUBLIC_SIGNALING_URL=ws://localhost:8787/ws\` to use the locally running signaling Worker, or use the deployed Worker URL for an integration test.
+4. Run the frontend:
+
+~~~bash
 npm install
-npm run worker:dev
 npm run dev
-```
+~~~
 
-The Worker listens locally on `http://localhost:8787` and the frontend on `http://localhost:3000`. The Worker verifies Turnstile server-side. It deliberately fails closed when the origin or secret is not configured.
+The frontend listens on \`http://localhost:3000\`.
 
-## Production deployment
+To run the signaling service locally, follow the instructions in the [signaling repository README](https://github.com/ariX08/arixdrop-signaling). Its local \`.dev.vars\` should allow \`http://localhost:3000\` and use the matching Turnstile test secret.
 
-The frontend and Worker are separate deployments. Deploy the Worker first, configure its allowlist and secret, then connect Vercel to it.
+## Production frontend deployment
 
-### 1. Configure the Cloudflare Worker
-
-The checked-in `worker/wrangler.toml` declares two SQLite-backed Durable Object classes. `keep_vars = true` preserves the dashboard-managed `APP_ORIGINS` setting across Wrangler deployments:
-
-- `RoomDO`: one durable object per room. It stores the sender credential hash and expiry, authenticates both peers, caps signalling messages, and closes the room at its server-owned expiry.
-- `RateLimiterDO`: applies per-IP room-creation and join-attempt limits.
-
-Deploy from the repository root:
-
-```bash
-npm run worker:deploy
-```
-
-Set these Worker settings in Cloudflare:
-
-| Setting | Value |
-|---|---|
-| `APP_ORIGINS` | Exact frontend origins, comma-separated. Example: `https://your-production-domain.example` |
-| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, stored as a Worker secret |
-
-Add each allowed Vercel Preview origin explicitly when you need preview deployments. Do not use `*`, a path, or a broad wildcard. The Worker rejects requests with no Origin or an origin that is not in this list.
-
-Store the Turnstile secret with Wrangler (interactive prompt):
-
-```bash
-npx wrangler secret put TURNSTILE_SECRET_KEY --config worker/wrangler.toml
-```
-
-Do not put `TURNSTILE_SECRET_KEY` in Vercel, `.env.local`, `wrangler.toml`, or any `NEXT_PUBLIC_*` variable. Turnstile must be verified by the Worker; a browser-side success callback alone is not an authorization check.
-
-### 2. Configure Vercel
+Deploy this repository to Vercel.
 
 In Vercel → Project → Settings → Environment Variables, set:
 
 | Variable | Value |
 |---|---|
-| `NEXT_PUBLIC_SIGNALING_URL` | `wss://<your-worker-subdomain>.workers.dev/ws` |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Your public Turnstile site key |
+| \`NEXT_PUBLIC_SIGNALING_URL\` | \`wss://arixdrop-signaling.<your-workers-subdomain>.workers.dev/ws\` |
+| \`NEXT_PUBLIC_TURNSTILE_SITE_KEY\` | Public Turnstile site key |
 
-The hostname used by the Turnstile widget must be enabled in that Turnstile site configuration. The Worker also checks the Siteverify result's hostname and `create_room` action.
+The frontend derives the HTTPS room-creation endpoint (\`/api/rooms\`) from \`NEXT_PUBLIC_SIGNALING_URL\`. Do not put the Turnstile secret in Vercel or in a \`NEXT_PUBLIC_*\` variable.
 
-Redeploy the frontend after changing environment variables.
+Redeploy the Vercel frontend after changing its environment variables.
 
-### 3. Allowed origins
+## Signaling Worker deployment
 
-Set `APP_ORIGINS` to exact origins, for example:
+The Worker is deployed from the separate [ariX08/arixdrop-signaling repository](https://github.com/ariX08/arixdrop-signaling), not from this repository.
 
-```text
-https://your-production-domain.example,https://your-authorized-preview.example
-```
+Follow that repository's README for Cloudflare Git integration, Durable Object migrations, Worker variables, secrets, logs, and deployment. The production Worker requires:
 
-An origin is a scheme + hostname + optional port. Do not include a path. Include only domains that you control. For local development, use `http://localhost:3000` in `worker/.dev.vars`, not in the production Worker configuration.
+- \`APP_ORIGINS\`: exact comma-separated frontend origins.
+- \`TURNSTILE_SECRET_KEY\`: Secret for the same Turnstile widget whose public site key is configured in Vercel.
 
-**Important:** Origin checks and CORS constrain browser-based cross-origin access; they do not authenticate command-line or native clients, because non-browser clients can forge an Origin header. The actual room authorization is the unguessable invitation capability plus the sender-only token, backed by server-side Turnstile verification and rate limits.
+The allowed origin must match the frontend's origin exactly, including the scheme. Do not include a path or wildcard.
 
 ## Room and invitation security
 
-1. The sender requests a room. The Worker verifies Turnstile and applies a creation rate limit.
-2. The Worker generates a cryptographically random 24-character invitation and a separate sender-only secret.
-3. The room is reserved in its Durable Object. A join request for an unknown code returns not found; it never creates a room.
-4. The receiver joins with the invitation code. The sender joins with its private sender token.
-5. Both peers receive the same absolute expiry timestamp from the Worker. Their countdowns are calculated against that timestamp rather than starting independent 15-minute timers.
-6. The Worker relays only authenticated offer/answer/ICE messages. File bytes stay on the WebRTC DataChannel.
-7. The Durable Object alarm closes the room at expiry. When the sender disconnects or resets the session, the Worker revokes the room immediately. A recipient can reconnect while the sender remains present. Reconnecting does not extend the room lifetime.
+- Room invitations are **24 characters** from the unambiguous alphanumeric alphabet \`ABCDEFGHJKLMNPQRSTUVWXYZ23456789\`.
+- The Worker creates rooms explicitly. Guessing a valid-format code never creates a room.
+- The sender receives a separate private credential; the receiver uses the invitation code.
+- The Worker stores SHA-256 digests of the generated credentials and verifies them before relaying signaling.
+- Rooms expire after 15 minutes using a server-owned expiry timestamp.
+- Invitation codes are placed in the URL fragment (\`/#room=...\`) so they are not sent in the page's HTTP request or ordinary referrer headers.
+- The Worker relays only authenticated offer/answer/ICE metadata. File bytes remain on the WebRTC DataChannel.
 
-Invitations are placed in the URL fragment (`/#room=...`) so the code is not sent as part of the page's HTTP request or normal referrer.
-
-## Deployment notes
-
-- The Worker and Vercel frontend must use the same intended production/preview origin allowlist.
-- A missing `APP_ORIGINS` or `TURNSTILE_SECRET_KEY` is a configuration failure, not an open development mode.
-- Preview deployments are not automatically trusted; add the exact preview origin you intend to use.
-- The Worker handles signalling only. Do not add file-upload endpoints to this service.
+The signaling repository README documents the active global and per-IP rate limits. Keep that repository and this frontend repository on compatible releases when deploying.
 
 ## License
 

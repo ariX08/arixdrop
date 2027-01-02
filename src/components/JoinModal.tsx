@@ -18,7 +18,7 @@ export function JoinModal({ open, onClose, onJoin, initialCode = "" }: JoinModal
 
   useEffect(() => {
     if (open) {
-      setCode(initialCode.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, ROOM_CODE_LENGTH));
+      setCode(initialCode.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, ROOM_CODE_LENGTH));
       setStatus("idle");
     }
   }, [open, initialCode]);
